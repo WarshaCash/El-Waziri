@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ورشة وزيري">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/pwa/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="assets/pwa/icon-192.png">
+<meta name="theme-color" content="#0B2A4A">
+<title>معرض و ورشة أولاد الحاج حمادة نافع وزيري</title>
+<link rel="stylesheet" href="css/app.css?v=20261201a">
+<link rel="stylesheet" href="css/mobile.css?v=20261201b">
+<link rel="stylesheet" href="css/print.css">
+</head>
+<body>
+<aside id="sidebar" aria-label="القائمة الرئيسية">
+  <div class="brand"><img class="brand-logo" src="assets/logo.webp" alt="" onerror="this.style.display='none'"><div class="brand-txt"><span class="brand-name">معرض و ورشة أولاد الحاج حمادة نافع وزيري</span><div class="brand-sub"><i></i><span>للأثاث المنزلي</span><i></i></div></div></div>
+  <nav id="nav"></nav>
+</aside>
+<div id="shade"></div>
+<main>
+  <header class="topbar">
+    <button id="toggle" aria-label="فتح/طي القائمة" title="فتح/طي القائمة"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <h1 id="title"></h1>
+    <button id="gsearch" class="search-btn" type="button" title="بحث سريع"><svg class="ic" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3M10.5 18a7.5 7.5 0 110-15 7.5 7.5 0 010 15z"/></svg><span>ابحث عن عميل…</span></button>
+    <div class="top-actions">
+      <button id="qcollect" class="btn sm" type="button">تحصيل دفعة</button>
+      <a id="qnew" class="btn sm" href="#/invoices/new">فاتورة جديدة</a>
+    </div>
+  </header>
+  <section id="view" tabindex="-1"></section>
+</main>
+<script src="js/bundle.js?v=20261130d"></script>
+</body>
+</html>
