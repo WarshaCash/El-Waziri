@@ -42,7 +42,7 @@ class FakeSheet {
   }
 }
 
-export function createAppsScript() {
+export function createAppsScript({ requireLogin = true } = {}) {
   const sheets = new Map(), props = new Map(), cache = new Map(), clock = { offset: 0 };
   const signed = (buf) => [...buf].map((b) => (b > 127 ? b - 256 : b));
   const spreadsheet = {
@@ -70,6 +70,7 @@ export function createAppsScript() {
     JSON, Math, Object, String, Number, Array, Boolean, Error,
   };
   vm.runInNewContext(readFileSync(resolve(root, 'apps-script/Code.gs'), 'utf8'), sandbox);
+  sandbox.REQUIRE_LOGIN = requireLogin;
   const PASSWORD = 'كلمة-سر-للاختبار';
   sandbox.setPasswordValue_(PASSWORD);
   sandbox.setup();

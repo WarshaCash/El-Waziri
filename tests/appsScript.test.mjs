@@ -11,6 +11,19 @@ const gs = createAppsScript();
 check('setup ينشئ 15 جدولاً + جدول المحذوفات', gs.sheets.size === 16, `${gs.sheets.size}`);
 check('عناوين العملاء: المعرّف، النسخة، الاسم … json', gs.sheets.get('العملاء').cellAt(1, 2) === 'النسخة' && gs.sheets.get('العملاء').cellAt(1, 3) === 'الاسم');
 
+// ===== الوضع المفتوح (REQUIRE_LOGIN = false): يفتح النظام مباشرة بلا كلمة مرور =====
+{
+  const open = createAppsScript({ requireLogin: false });
+  check('الوضع المفتوح يعلن نفسه بلا جلسة', open.post({ action: 'mode' }).open === true);
+  check('والوضع المغلق يعلن أنه مغلق', gs.post({ action: 'mode' }).open === false);
+  const session = open.post({ action: 'login', password: '' }).session;
+  check('الدخول بلا كلمة مرور يعطي جلسة صالحة في الوضع المفتوح', Boolean(session) && open.call('info', {}, session).ok === true);
+  check('وكلمة مرور خاطئة لا تمنع الدخول ولا تُقفل (لا تُفحص أصلاً)', open.post({ action: 'login', password: 'أي شيء' }).ok === true);
+  check('بلا جلسة يبقى الطلب مرفوضاً (الجلسة تُؤخذ تلقائياً من التطبيق)', open.post({ action: 'info' }).code === 'SESSION');
+  open.call('push', { ops: [put('customers', { id: 'o1', name: 'وضع مفتوح' }, 'o1', 0)] }, session);
+  check('والقراءة والكتابة تعملان بالجلسة', open.call('pull', { sinceRev: null }, session).stores.customers.length === 1);
+}
+
 // ===== الدخول والجلسات =====
 check('كلمة مرور خاطئة تُرفض', gs.login('خطأ').code === 'AUTH');
 check('طلب بلا جلسة يُرفض', gs.post({ action: 'info' }).code === 'SESSION');

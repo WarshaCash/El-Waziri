@@ -36,12 +36,12 @@ const waitUntil = async (condition, ms = 15000) => {
 
 const browser = await chromium.launch();
 const errors = [];
-async function openDevice(label, { login = true, url = appUrl } = {}) {
+async function openDevice(label, { login = true, url = appUrl, srv = server } = {}) {
   const context = await browser.newContext();
   await context.route(SCRIPT_URL, async (route) => {
     if (serverDown) return route.abort('failed');
     if (serverDelay) await new Promise((r) => setTimeout(r, serverDelay));
-    const body = server.rawPost(route.request().postData());
+    const body = srv.rawPost(route.request().postData());
     return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body });
   });
   const page = await context.newPage();
@@ -261,6 +261,21 @@ check('ويحفظ ويصل للشيت كالمعتاد', await waitUntil(async (
 check('ولا يظهر في الواجهة أي ذكر لـ Google أو الشيت أو Apps Script', !/google|sheets|apps script|الشيت/i.test(await C.evaluate(() => document.body.innerText)));
 const D = await openDevice('D', { login: false, url: buildApp('مفتاح-خاطئ') });
 check('مفتاح خاطئ في الكود: تظهر شاشة الدخول كاحتياط', await D.locator('.gate input[type=password]').waitFor({ timeout: 8000 }).then(() => true, () => false));
+
+
+// ===== خادم مفتوح بلا كلمة مرور والإعداد فارغ: يفتح النظام مباشرة بلا أي نافذة =====
+const openServer = createAppsScript({ requireLogin: false });
+const E = await openDevice('E', { login: false, url: appUrl, srv: openServer });
+let gateSeen = false;
+const gateWatcher = setInterval(async () => { if (await E.locator('.gate input[type=password]').count().catch(() => 0)) gateSeen = true; }, 30);
+await ready(E);
+clearInterval(gateWatcher);
+check('بلا كلمة مرور وبلا مفتاح: يفتح النظام مباشرة ولا تظهر أي نافذة دخول', !gateSeen && (await E.locator('#nav a').count()) > 0);
+await addCustomer(E, 'دخول مباشر', '01011223344');
+check('ويحفظ في الشيت كالمعتاد', await waitUntil(async () => openServer.call('pull', { sinceRev: null }).stores.customers.some((e) => e.record.name === 'دخول مباشر')));
+await E.reload();
+await ready(E);
+check('وإعادة الفتح تعمل مباشرة بالبيانات المحفوظة', (await customerNames(E)).includes('دخول مباشر') && (await E.locator('.gate input[type=password]').count()) === 0);
 
 check('لا أخطاء جافاسكربت في أي جهاز', errors.length === 0, errors.join(' | '));
 await browser.close();

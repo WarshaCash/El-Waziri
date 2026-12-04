@@ -5861,9 +5861,8 @@ return {registerPwa};
 __m["infrastructure/sync/cloudConfig"] = (() => {
 // إعداد الاتصال بالخادم (Google Apps Script ← Google Sheets). يضعه المبرمج هنا فقط: لا توجد أي شاشة في النظام تعرضه أو تغيّره.
 //  • CLOUD_URL: رابط تطبيق الويب (ينتهي بـ /exec). اتركه فارغاً لتشغيل النظام محلياً فقط (للتطوير والاختبار).
-//  • ACCESS_KEY: كلمة مرور الدخول التي ضبطتها في Google Sheets (دالة setup). إن وُضعت هنا دخل النظام تلقائياً بلا أي شاشة للمستخدم.
-//    تنبيه أمان: الصفحة علنية على GitHub Pages، فأي مفتاح هنا يمكن لمن يفتح مصدر الصفحة قراءته. اتركه فارغاً إن أردت أن يكتب
-//    المستخدم كلمة المرور بنفسه عند أول دخول على كل جهاز (تُحفظ جلسته 30 يوماً).
+//  • ACCESS_KEY: يلزم فقط إن فعّلت REQUIRE_LOGIN = true في Code.gs ثم أردت دخولاً تلقائياً. اتركه فارغاً: الخادم الحالي مفتوح
+//    (REQUIRE_LOGIN = false) فيفتح النظام مباشرة بلا أي نافذة. إن فُعّلت كلمة المرور وتُرك المفتاح فارغاً ظهر مربع كلمة المرور.
 const DEPLOYMENT_ID = 'AKfycbx5DVlMPMmyJh2BKPuho6eIYHwiswMuEph02E8JjORO89nlObZrZ_fH6b4y9mXP4Uz08A';
 const CLOUD_URL = `https://script.google.com/macros/s/${DEPLOYMENT_ID}/exec`;
 const ACCESS_KEY = '';
@@ -5964,7 +5963,15 @@ async function callRemote(action, payload = {}) {
 
 const login = (password) => attempt({ action: 'login', password });
 
-return {RemoteError, callRemote, login};
+/** هل الخادم مفتوح بلا كلمة مرور؟ (خادم قديم لا يعرف الإجراء: يُعتبر مغلقاً). */
+async function serverIsOpen() {
+  try { return (await attempt({ action: 'mode' })).open === true; } catch (error) {
+    if (error.code === 'NETWORK') throw error;
+    return false;
+  }
+}
+
+return {RemoteError, callRemote, login, serverIsOpen};
 })();
 __m["infrastructure/sync/syncState"] = (() => {
 // حالة التزامن على هذا الجهاز: آخر نسخة سُحبت من الشيت، ورقم نسخة كل سجل (لكشف تعديل جهاز آخر لنفس السجل)،
@@ -6051,7 +6058,7 @@ const {readAllStores, writeAllStores} = __m["infrastructure/repositories/backupR
 const {nowISO, uid} = __m["core/formatters"];
 const {cloudEnabled, ACCESS_KEY} = __m["infrastructure/sync/cloudConfig"];
 const {installCloudHooks} = __m["infrastructure/sync/changeFeed"];
-const {callRemote, login, RemoteError} = __m["infrastructure/sync/remoteClient"];
+const {callRemote, login, serverIsOpen, RemoteError} = __m["infrastructure/sync/remoteClient"];
 const {loadSession, saveSession, clearSession} = __m["infrastructure/sync/session"];
 const {getLastRev, setLastRev, getRevs, applyRevs, recordKey, enqueue, peekQueue, dequeue, queueLength} = __m["infrastructure/sync/syncState"];
 
@@ -6090,19 +6097,25 @@ let askPassword = async () => { throw new Error('واجهة تسجيل الدخ�
 let loginDone = () => {};
 let reauth = null;
 
+/** كلمة المرور بلا سؤال المستخدم: المفتاح المضمّن في الإعداد، أو فارغة إن كان الخادم مفتوحاً، وإلا null (يُسأل المستخدم). */
+async function silentPassword() {
+  if (ACCESS_KEY) return ACCESS_KEY;
+  return (await serverIsOpen()) ? '' : null;
+}
+
 async function promptLogin() {
   let message = '';
-  let silent = ACCESS_KEY.length > 0;
+  let password = await silentPassword();
   for (;;) {
-    const password = silent ? ACCESS_KEY : await askPassword(message);
-    silent = false;
+    if (password === null) password = await askPassword(message);
     try {
       saveSession(await login(password));
       loginDone();
       return;
     } catch (error) {
       if (error.code !== 'AUTH' && error.code !== 'LOCKED') throw error;
-      message = error.code === 'AUTH' && password === ACCESS_KEY && !message ? '' : error.message;
+      message = error.message;
+      password = null;
     }
   }
 }

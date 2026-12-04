@@ -12,7 +12,7 @@ import { readAllStores, writeAllStores } from '../repositories/backupRepository.
 import { nowISO, uid } from '../../core/formatters.js';
 import { cloudEnabled, ACCESS_KEY } from './cloudConfig.js';
 import { installCloudHooks } from './changeFeed.js';
-import { callRemote, login, RemoteError } from './remoteClient.js';
+import { callRemote, login, serverIsOpen, RemoteError } from './remoteClient.js';
 import { loadSession, saveSession, clearSession } from './session.js';
 import { getLastRev, setLastRev, getRevs, applyRevs, recordKey, enqueue, peekQueue, dequeue, queueLength } from './syncState.js';
 
@@ -51,19 +51,25 @@ let askPassword = async () => { throw new Error('واجهة تسجيل الدخ�
 let loginDone = () => {};
 let reauth = null;
 
+/** كلمة المرور بلا سؤال المستخدم: المفتاح المضمّن في الإعداد، أو فارغة إن كان الخادم مفتوحاً، وإلا null (يُسأل المستخدم). */
+async function silentPassword() {
+  if (ACCESS_KEY) return ACCESS_KEY;
+  return (await serverIsOpen()) ? '' : null;
+}
+
 async function promptLogin() {
   let message = '';
-  let silent = ACCESS_KEY.length > 0;
+  let password = await silentPassword();
   for (;;) {
-    const password = silent ? ACCESS_KEY : await askPassword(message);
-    silent = false;
+    if (password === null) password = await askPassword(message);
     try {
       saveSession(await login(password));
       loginDone();
       return;
     } catch (error) {
       if (error.code !== 'AUTH' && error.code !== 'LOCKED') throw error;
-      message = error.code === 'AUTH' && password === ACCESS_KEY && !message ? '' : error.message;
+      message = error.message;
+      password = null;
     }
   }
 }

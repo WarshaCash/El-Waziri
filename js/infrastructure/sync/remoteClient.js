@@ -66,3 +66,11 @@ export async function callRemote(action, payload = {}) {
 }
 
 export const login = (password) => attempt({ action: 'login', password });
+
+/** هل الخادم مفتوح بلا كلمة مرور؟ (خادم قديم لا يعرف الإجراء: يُعتبر مغلقاً). */
+export async function serverIsOpen() {
+  try { return (await attempt({ action: 'mode' })).open === true; } catch (error) {
+    if (error.code === 'NETWORK') throw error;
+    return false;
+  }
+}
