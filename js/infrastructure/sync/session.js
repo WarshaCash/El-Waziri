@@ -1,5 +1,5 @@
 // جلسة الدخول على هذا الجهاز (تنتهي بعد 30 يوماً أو بتغيير كلمة المرور). كلمة المرور نفسها لا تُحفظ في أي مكان.
-const KEY = 'workshopSession';
+const KEY = 'elwaziri.workshop.session';
 
 export function loadSession() {
   try {

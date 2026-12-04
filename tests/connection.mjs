@@ -9,10 +9,12 @@ const results = [];
 const check = (name, ok, extra = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${name} ${ok ? '' : extra}`); };
 
 let opens = 0, plan = [], alerts = [];
+const openedNames = [];
 const dbs = [];
 globalThis.alert = (m) => alerts.push(m);
 globalThis.indexedDB = {
-  open() {
+  open(name) {
+    openedNames.push(name);
     opens++;
     const req = {}, step = plan.shift() || 'success';
     queueMicrotask(() => {
@@ -51,6 +53,9 @@ check('الفتح المعلّق بسبب نافذة أخرى ينبّه الم�
 plan = ['throw']; (await openDB()).onclose();
 check('خطأ متزامن من indexedDB.open يُرفض ثم تنجح المحاولة التالية', await fails(openDB()) && !!(await openDB()));
 
+
+// اسم القاعدة فريد للنظام (على github.io تشترك المستودعات في نفس القواعد، والاسم العام يتصادم مع مشروع آخر بإصدار أعلى)
+check('اسم قاعدة البيانات خاص بالنظام وليس الاسم العام', openedNames.length > 0 && openedNames.every((n) => /^elwaziri-/.test(n)), openedNames.join(','));
 const failed = results.filter(r => !r).length;
 console.log(failed ? `\n${failed} اختبار فشل` : `\nكل اختبارات الاتصال نجحت (${results.length})`);
 process.exit(failed ? 1 : 0);

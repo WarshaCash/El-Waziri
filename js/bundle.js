@@ -30,7 +30,9 @@ return {parsePiastres, formatEGP, formatDate, uid, nowISO, localToday};
 })();
 __m["infrastructure/db/schema"] = (() => {
 // مخطط قاعدة البيانات: أسماء المخازن وفهارسها والترحيلات المرقمة. لا يعرف شيئاً عن الاتصال.
-const DATABASE_NAME = 'workshopDB';
+// اسم فريد للنظام: على github.io كل المستودعات تشترك في نفس الـ origin وبالتالي في نفس قواعد IndexedDB،
+// فاسم عام مثل workshopDB قد يكون محجوزاً بإصدار أعلى من مشروع آخر ويُسقط النظام عند الفتح (VersionError).
+const DATABASE_NAME = 'elwaziri-workshop-db';
 const DATABASE_VERSION = 1;
 
 /** مخازن السجلات: اسم المخزن ← الحقول المفهرسة. */
@@ -3031,7 +3033,7 @@ const fileStamp = () => { const d = new Date(); return `${d.getFullYear()}-${pad
 async function allFiles(ts = fileStamp()) { const data = await buildBackup(); return { data, ts, files: [{ path: `النسخ الكاملة/workshop-backup-${ts}.json`, text: JSON.stringify(data) }, ...buildCustomerFiles(data.stores), ...buildExpenseMonthFiles(data.stores)] }; }
 
 // حفظ مقبض المجلد في قاعدة منفصلة (لا يدخل في النسخ الاحتياطية)
-const hdb = () => new Promise((res, rej) => { const r = indexedDB.open('workshopHandles', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const hdb = () => new Promise((res, rej) => { const r = indexedDB.open('elwaziri-workshop-handles', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 async function saveHandle(h) { const db = await hdb(); return new Promise((res, rej) => { const tx = db.transaction('h', 'readwrite'); tx.objectStore('h').put(h, 'backupDir'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
 async function loadHandle() { const db = await hdb(); return new Promise((res, rej) => { const q = db.transaction('h').objectStore('h').get('backupDir'); q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error); }); }
 async function writeText(root, path, text) {
@@ -5717,12 +5719,12 @@ const {openPalette, initShortcuts} = __m["features/quickAccess/quick"];
 const isMobile = () => matchMedia('(max-width:800px)').matches;
 
 function rememberCollapsed(collapsed) {
-  try { localStorage.setItem('sidebarCollapsed', collapsed ? '1' : '0'); } catch { /* التخزين غير متاح: لا يهم */ }
+  try { localStorage.setItem('elwaziri.sidebarCollapsed', collapsed ? '1' : '0'); } catch { /* التخزين غير متاح: لا يهم */ }
 }
 
 function initChrome() {
   const body = document.body;
-  const saved = (() => { try { return localStorage.getItem('sidebarCollapsed'); } catch { return null; } })();
+  const saved = (() => { try { return localStorage.getItem('elwaziri.sidebarCollapsed'); } catch { return null; } })();
   const tablet = matchMedia('(min-width:801px) and (max-width:1100px)').matches;
   if (saved === '1' || (saved === null && tablet)) body.classList.add('collapsed');
   document.getElementById('toggle').onclick = () => {
@@ -5873,7 +5875,7 @@ return {CLOUD_URL, ACCESS_KEY, cloudEnabled};
 })();
 __m["infrastructure/sync/session"] = (() => {
 // جلسة الدخول على هذا الجهاز (تنتهي بعد 30 يوماً أو بتغيير كلمة المرور). كلمة المرور نفسها لا تُحفظ في أي مكان.
-const KEY = 'workshopSession';
+const KEY = 'elwaziri.workshop.session';
 
 function loadSession() {
   try {
@@ -5976,7 +5978,7 @@ return {RemoteError, callRemote, login, serverIsOpen};
 __m["infrastructure/sync/syncState"] = (() => {
 // حالة التزامن على هذا الجهاز: آخر نسخة سُحبت من الشيت، ورقم نسخة كل سجل (لكشف تعديل جهاز آخر لنفس السجل)،
 // وطابور التغييرات التي أُجريت بلا اتصال. قاعدة مستقلة عن بيانات النظام فلا تمسحها الاستعادة ولا السحب الكامل.
-const DATABASE = 'workshopSync';
+const DATABASE = 'elwaziri-workshop-sync';
 let opening = null;
 
 function open() {

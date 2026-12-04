@@ -4,12 +4,12 @@ import { openPalette, initShortcuts } from '../features/quickAccess/quick.js';
 const isMobile = () => matchMedia('(max-width:800px)').matches;
 
 function rememberCollapsed(collapsed) {
-  try { localStorage.setItem('sidebarCollapsed', collapsed ? '1' : '0'); } catch { /* التخزين غير متاح: لا يهم */ }
+  try { localStorage.setItem('elwaziri.sidebarCollapsed', collapsed ? '1' : '0'); } catch { /* التخزين غير متاح: لا يهم */ }
 }
 
 export function initChrome() {
   const body = document.body;
-  const saved = (() => { try { return localStorage.getItem('sidebarCollapsed'); } catch { return null; } })();
+  const saved = (() => { try { return localStorage.getItem('elwaziri.sidebarCollapsed'); } catch { return null; } })();
   const tablet = matchMedia('(min-width:801px) and (max-width:1100px)').matches;
   if (saved === '1' || (saved === null && tablet)) body.classList.add('collapsed');
   document.getElementById('toggle').onclick = () => {

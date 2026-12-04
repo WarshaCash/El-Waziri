@@ -67,7 +67,7 @@ const fileStamp = () => { const d = new Date(); return `${d.getFullYear()}-${pad
 async function allFiles(ts = fileStamp()) { const data = await buildBackup(); return { data, ts, files: [{ path: `النسخ الكاملة/workshop-backup-${ts}.json`, text: JSON.stringify(data) }, ...buildCustomerFiles(data.stores), ...buildExpenseMonthFiles(data.stores)] }; }
 
 // حفظ مقبض المجلد في قاعدة منفصلة (لا يدخل في النسخ الاحتياطية)
-const hdb = () => new Promise((res, rej) => { const r = indexedDB.open('workshopHandles', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const hdb = () => new Promise((res, rej) => { const r = indexedDB.open('elwaziri-workshop-handles', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 export async function saveHandle(h) { const db = await hdb(); return new Promise((res, rej) => { const tx = db.transaction('h', 'readwrite'); tx.objectStore('h').put(h, 'backupDir'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
 export async function loadHandle() { const db = await hdb(); return new Promise((res, rej) => { const q = db.transaction('h').objectStore('h').get('backupDir'); q.onsuccess = () => res(q.result || null); q.onerror = () => rej(q.error); }); }
 async function writeText(root, path, text) {

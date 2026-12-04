@@ -1,5 +1,7 @@
 // مخطط قاعدة البيانات: أسماء المخازن وفهارسها والترحيلات المرقمة. لا يعرف شيئاً عن الاتصال.
-export const DATABASE_NAME = 'workshopDB';
+// اسم فريد للنظام: على github.io كل المستودعات تشترك في نفس الـ origin وبالتالي في نفس قواعد IndexedDB،
+// فاسم عام مثل workshopDB قد يكون محجوزاً بإصدار أعلى من مشروع آخر ويُسقط النظام عند الفتح (VersionError).
+export const DATABASE_NAME = 'elwaziri-workshop-db';
 export const DATABASE_VERSION = 1;
 
 /** مخازن السجلات: اسم المخزن ← الحقول المفهرسة. */

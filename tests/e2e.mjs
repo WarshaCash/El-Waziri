@@ -20,7 +20,7 @@ page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + 
 
 /** ينتظر حتى تُكتب قيمة إعداد في IndexedDB (بدل الاعتماد على التوقيت قبل إعادة التحميل). */
 const waitForSetting = (key, value) => page.waitForFunction(([k, v]) => new Promise((resolve) => {
-  const open = indexedDB.open('workshopDB');
+  const open = indexedDB.open('elwaziri-workshop-db');
   open.onsuccess = () => {
     const get = open.result.transaction('settings').objectStore('settings').get(k);
     get.onsuccess = () => { open.result.close(); resolve(get.result?.value === v); };
@@ -263,7 +263,7 @@ check('بند النوم بمقاس الدولاب جاهز للإضافة', (aw
 
 // ===== ترحيل إعداد انتريه قديم (نص ثابت) محفوظ في قاعدة البيانات =====
 await page.evaluate(() => new Promise((res, rej) => {
-  const r = indexedDB.open('workshopDB');
+  const r = indexedDB.open('elwaziri-workshop-db');
   r.onsuccess = () => {
     const db = r.result, tx = db.transaction('settings', 'readwrite');
     tx.objectStore('settings').put({ key: 'catalog', value: { styles: ['مودرن'], categories: [
