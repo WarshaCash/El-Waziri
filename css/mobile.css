@@ -1,0 +1,129 @@
+/* تصميم الهاتف كتطبيق (شاشة كاملة) + ضبط الأجهزة اللوحية. يُحمَّل بعد app.css فيتغلب عليه عند التساوي. */
+:root{--tab-h:64px;--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);--safe-r:env(safe-area-inset-right,0px);--safe-l:env(safe-area-inset-left,0px)}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+#tabbar,.qsheet-layer{display:none}
+
+/* الأجهزة اللوحية (801-1100): قائمة أيقونات مطوية، ولمس مريح */
+@media screen and (min-width:801px) and (max-width:1100px){
+ #view{padding:18px}
+ .topbar{padding:10px 18px}
+ .grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+ input,select,textarea{min-height:42px}
+ .btn,button.btn{min-height:42px}
+}
+@media screen and (pointer:coarse){
+ .btn,button.btn,.nav-item>a,.sub a{min-height:44px}
+ td .btn,.btn.danger{min-height:38px}
+}
+
+/* ===== الهاتف ===== */
+@media screen and (max-width:800px){
+ html,body{height:100%}
+ body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent;padding-left:var(--safe-l);padding-right:var(--safe-r)}
+ main{min-height:100dvh}
+
+ /* شريط علوي بهوية التطبيق (يمتد تحت شريط الحالة عند تثبيته) */
+ .topbar{padding:calc(10px + var(--safe-t)) 14px 10px;gap:10px;background:linear-gradient(135deg,var(--navy-2),var(--navy));border-bottom:2px solid var(--gold);backdrop-filter:none}
+ .topbar h1{flex:1;min-width:0;font-size:1.08rem;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #toggle{display:none}
+ .search-btn{display:grid;place-items:center;width:42px;height:42px;padding:0;border:1px solid rgba(255,255,255,.25);border-radius:50%;background:rgba(255,255,255,.12);color:var(--gold-2)}
+ .search-btn:hover{background:rgba(255,255,255,.2)}
+ .top-actions{margin:0}
+ #qcollect,#qnew{display:none}
+ .sync-chip{padding:0;width:12px;height:12px;overflow:hidden;font-size:0;border:0;background:#8A6D1C;box-shadow:0 0 0 3px rgba(255,255,255,.25)}
+ .sync-chip[data-status=online]{background:#2FBF71}
+ .sync-chip[data-status=error]{background:#E5534B}
+
+ /* المحتوى */
+ #view{padding:10px 10px calc(var(--tab-h) + var(--safe-b) + 24px)}
+ .card{padding:12px;border-radius:14px;margin-bottom:10px;overflow-x:visible}
+ .card h3{font-size:1rem}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
+ .grid .card{padding:10px 12px}
+ .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
+ .tile{padding:14px;border-radius:12px;min-height:54px;justify-content:center}
+ .tile b{font-size:1rem}
+ .tiles>:last-child:nth-child(odd){grid-column:1/-1}
+ .kpi b{font-size:1.2rem}
+ .kpi span{font-size:.8rem}
+ .banner{padding:10px 14px;font-size:.9rem}
+
+ /* حقول ولمس مريح (16px يمنع تكبير iOS) */
+ input,select,textarea{font-size:16px;min-height:46px;padding:10px 12px;border-radius:12px;width:100%}
+ input[type=checkbox],input[type=radio]{width:22px;height:22px;min-height:0}
+ .f{display:flex;width:100%;min-width:0}
+ /* النماذج: حقلان بجانب بعض لتقليل الطول (الحقول العريضة والأزرار بعرض كامل) */
+ .row,form.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;align-items:end;margin-bottom:6px}
+ .row>*{min-width:0}
+ .row>.f:has(select),.row>.f:has(textarea),.row>.f:has(input[type=search]),.row>.f:has(input[type=url]),
+ .row>.btn,.row>button,.row>.hint,.row>p,.row>.actions{grid-column:1/-1}
+ .row>.btn.cust-toggle{grid-column:auto}
+ /* الأزرار: سطر واحد دائماً بخط أصغر (الأزرار القصيرة تتجاور والطويلة تأخذ سطراً كاملاً) */
+ .btn,button.btn{min-height:44px;padding:10px 12px;border-radius:12px;text-align:center;font-size:.9rem;line-height:1.25;white-space:nowrap}
+ .actions{gap:8px}
+ .actions .btn,.actions .seg{flex:1 1 auto;min-width:calc(33% - 6px)}
+ .seg{white-space:nowrap;font-size:.9rem;flex:1 1 auto;padding-inline:12px}
+ .mini-link{white-space:nowrap}
+ .hero-search{padding:12px 14px;gap:10px;font-size:.95rem}
+ .hero-search span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .cat-tile,.opt,.pick-head{white-space:nowrap}
+ .cat-tile{font-size:.9rem}
+ .opt{font-size:.9rem}
+ td .btn,.btn.danger{min-height:40px}
+ .acts .btn{flex:1 1 auto}
+
+ /* الجداول تتحول إلى بطاقات مدمجة: خليتان بجانب بعض (العنوان فوق القيمة) والإجراءات بعرض كامل */
+ table.rt{display:block;border:0}
+ table.rt thead{display:none}
+ table.rt tbody,table.rt tfoot{display:block}
+ table.rt tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin:0 0 8px;box-shadow:var(--shadow)}
+ table.rt tbody tr:nth-child(even),table.rt tbody tr:hover{background:#fff}
+ table.rt td{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;border:0;border-bottom:1px dashed #EFE8D6;padding:6px 0;text-align:start;overflow-wrap:anywhere}
+ table.rt td::before{content:attr(data-label);color:var(--muted);font-weight:700;font-size:.72rem}
+ table.rt td[data-label=""]::before{display:none}
+ table.rt td[data-label=""],table.rt td:has(.acts),table.rt td:has(input),table.rt td:has(select),table.rt td:has(button),
+ table.rt td:last-child:nth-child(odd){grid-column:1/-1}
+ table.rt td:last-child,table.rt td:nth-last-child(2):nth-child(odd){border-bottom:0}
+ table.rt td input,table.rt td select{width:100%}
+ table.rt td .acts{justify-content:stretch;width:100%}
+ table.rt td:has(.acts)::before,table.rt td:has(button)::before{display:none}
+
+ /* ورقة الفاتورة تُعرض بمقاس A4 الحقيقي مصغّرة لعرض الشاشة (كمستند) بدل أن تتكسر أعمدتها */
+ .sheet{width:210mm;max-width:none;padding:12mm;zoom:var(--sheet-scale,.45);margin:0 auto 18px;overflow:visible}
+ .sh-sum{width:55%}
+
+ /* القائمة الجانبية = درج كامل الارتفاع يُفتح من «المزيد» */
+ #sidebar{box-shadow:none;width:min(86vw,330px);padding-top:var(--safe-t);padding-bottom:var(--safe-b)}
+ #nav{padding-bottom:calc(var(--tab-h) + 12px)}
+ .brand{padding-top:calc(14px)}
+
+ /* شريط التنقل السفلي */
+ #tabbar{display:grid;grid-template-columns:1fr 1fr 74px 1fr 1fr;align-items:stretch;position:fixed;right:0;left:0;bottom:0;z-index:30;
+   height:calc(var(--tab-h) + var(--safe-b));padding:0 6px var(--safe-b);background:rgba(255,255,255,.97);backdrop-filter:blur(10px);border-top:1px solid var(--gold);box-shadow:0 -6px 22px rgba(7,31,56,.12)}
+ #tabbar .tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:var(--tab-h);background:none;border:0;padding:0;font:inherit;font-size:.72rem;font-weight:700;color:var(--muted);text-decoration:none;cursor:pointer}
+ #tabbar .tab svg.ic{width:25px;height:25px}
+ #tabbar .tab.active{color:var(--navy)}
+ #tabbar .tab.active svg{stroke:var(--gold-3);stroke-width:2.2}
+ #tabbar .tab.active span{color:var(--navy)}
+ #tabbar .tab-fab{justify-self:center;align-self:start;display:grid;place-items:center;width:58px;height:58px;margin-top:-22px;border:0;border-radius:50%;cursor:pointer;color:var(--navy-2);
+   background:linear-gradient(180deg,var(--gold-2),var(--gold));box-shadow:0 6px 16px rgba(160,127,43,.5),0 0 0 5px #fff}
+ #tabbar .tab-fab svg.ic{width:28px;height:28px;stroke-width:2.6}
+ body.open #sidebar{box-shadow:-8px 0 24px rgba(0,0,0,.35)}
+ body.open #tabbar{z-index:5}
+ kbd{display:none}
+
+ /* الإجراءات السريعة (ورقة تصعد من الأسفل) */
+ .qsheet-layer{display:flex;position:fixed;inset:0;z-index:60;align-items:flex-end;background:rgba(7,31,56,.55)}
+ .qsheet{width:100%;display:flex;flex-direction:column;gap:10px;padding:10px 16px calc(16px + var(--safe-b));background:#fff;border-radius:22px 22px 0 0;animation:rise .22s ease}
+ @keyframes rise{from{transform:translateY(100%)}to{transform:none}}
+ .qs-grip{width:44px;height:5px;border-radius:3px;background:#D8CFB6;margin:2px auto 6px}
+ .qs-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--ivory);font:inherit;text-align:right;cursor:pointer}
+ .qs-item b{color:var(--navy);font-size:1.05rem}
+ .qs-item small{color:var(--muted)}
+ .qs-cancel{min-height:48px;border:0;border-radius:14px;background:#fff;color:var(--danger);font:inherit;font-weight:700;cursor:pointer}
+
+ /* نوافذ منبثقة بملء العرض */
+ .modal-layer{padding:0;align-items:flex-end}
+ .modal,.modal.wide{width:100%;border-radius:22px 22px 0 0;max-height:92dvh;overflow-y:auto}
+ .save-shield{padding-bottom:calc(var(--tab-h) + var(--safe-b) + 24px)}
+}

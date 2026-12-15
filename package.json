@@ -1,0 +1,20 @@
+{
+  "name": "ورشة الوزيري",
+  "private": true,
+  "description": "نظام معرض وورشة أولاد الحاج حمادة نافع وزيري: HTML + CSS + JavaScript + IndexedDB محلياً، ومزامنة اختيارية مع Google Sheets عبر Apps Script",
+  "scripts": {
+    "build": "python3 build.py",
+    "test:arch": "node tests/architecture.mjs",
+    "test:conn": "node tests/connection.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "test:expenses": "node tests/expenses.e2e.mjs",
+    "test:backup": "node tests/backup.e2e.mjs",
+    "test": "python3 build.py && node tests/architecture.mjs && node tests/connection.mjs && node tests/expenses.e2e.mjs && node tests/backup.e2e.mjs && node tests/e2e.mjs && node tests/appsScript.test.mjs && node tests/cloudsync.e2e.mjs",
+    "baseline": "node tests/architecture.mjs --update-baseline",
+    "test:server": "node tests/appsScript.test.mjs",
+    "test:sync": "node tests/cloudsync.e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright": "*"
+  }
+}
