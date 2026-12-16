@@ -111,7 +111,7 @@ export function buildRoomFields(def, scope) {
     picks.append(pick);
   }
   const all = btn('mini-link', 'تحديد الكل', () => Object.values(states).forEach((s) => s.setOn(true)));
-  const none = btn('mini-link', 'مسح', () => Object.values(states).forEach((s) => s.setOn(false)));
+  const none = btn('mini-link', 'إلغاء الكل', () => Object.values(states).forEach((s) => s.setOn(false)));
   const title = el('div', { className: 'grp-t' }, el('span', { textContent: 'المشتملات' }), el('span', { className: 'grp-tools' }, all, none));
   scope.root.append(scope.req(el('div', { className: 'grp' }, title, picks), () => !Object.values(states).some((s) => s.selected)));
 

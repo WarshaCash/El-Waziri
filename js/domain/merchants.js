@@ -54,13 +54,6 @@ export function validateMerchantInvoice({ date, items, totalPiastres, paidPiastr
   return true;
 }
 
-/** حساب سريع بلا بنود: الإجمالي أكبر من صفر والمدفوع لا يزيد عنه. */
-export function validateQuickAccount({ totalPiastres, paidPiastres }) {
-  if (!Number.isInteger(totalPiastres) || totalPiastres <= 0) throw new Error('اكتب المبلغ');
-  if (paidPiastres < 0 || paidPiastres > totalPiastres) throw new Error('المدفوع لا يزيد عن المبلغ');
-  return true;
-}
-
 /** يوزّع تحصيلاً من التاجر على فواتيره الأقدم فالأحدث: [{ id, amount }]. يرمي خطأ إن زاد عن المتبقي. */
 export function allocatePayment(invoices, amountPiastres) {
   if (!Number.isInteger(amountPiastres) || amountPiastres <= 0) throw new Error('اكتب مبلغ التحصيل');

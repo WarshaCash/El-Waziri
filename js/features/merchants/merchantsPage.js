@@ -5,7 +5,7 @@ import { loadCatalog } from '../../infrastructure/catalogStore.js';
 import { formatDate, formatEGP, localToday, parsePiastres, uid, nowISO } from '../../core/formatters.js';
 import {
   itemsSum, merchantAccount, merchantInvoiceKey, merchantInvoiceTotals, merchantInvoicesFrom, merchantKey,
-  merchantsFrom, validateMerchant, validateMerchantInvoice, validateQuickAccount, allocatePayment,
+  merchantsFrom, validateMerchant, validateMerchantInvoice, allocatePayment,
 } from '../../domain/merchants.js';
 import { toLatinDigits } from '../../core/validators.js';
 import { lab } from '../../ui/controls.js';
@@ -23,7 +23,11 @@ const table = (heads, rows) => el('table', {}, el('thead', {}, el('tr', {}, ...h
   el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map(cell)))));
 const button = (text, onclick, cls = 'btn') => el('button', { className: cls, type: 'button', textContent: text, onclick });
 const link = (href, text, cls = 'btn sm') => el('a', { className: cls, href, textContent: text });
-const money = (input) => { try { return input.value.trim() ? parsePiastres(input.value) : 0; } catch { return 0; } };
+/** مبلغ حقل بالقروش: الفارغ = 0، وأي نص غير صالح يرمي خطأً يظهر للمستخدم (بدل أن يُعامَل كصفر بصمت). */
+const money = (input, label = 'المبلغ') => {
+  if (!input.value.trim()) return 0;
+  try { return parsePiastres(input.value); } catch { throw new Error(`${label} غير صالح: اكتب أرقاماً فقط (مثل 1500 أو 1500.50)`); }
+};
 /** حقل هاتف: أرقام فقط وحتى 11 رقماً (يقبل الأرقام العربية). */
 const phoneInput = (value = '') => {
   const input = el('input', { placeholder: '11 رقماً', inputMode: 'numeric', maxLength: 11, value });
@@ -47,28 +51,22 @@ const attempt = (error, task) => async () => {
 };
 
 // ---------- قائمة التجار + إضافة سريعة ----------
-/** سطر واحد للإضافة السريعة: اسم التاجر (جديد أو موجود) + الهاتف + المبلغ + المدفوع؛ الهاتف يُستعمل فقط لو التاجر جديد. */
+/** إضافة سريعة: اسم التاجر (جديد أو موجود) + الهاتف (للجديد فقط) ثم فتح فاتورة جديدة.
+ *  التاجر الجديد لا يُحفظ إلا مع حفظ أول فاتورة له. */
 function quickCard(merchants) {
   const error = el('div', { className: 'err' });
   const name = el('input', { placeholder: 'اسم التاجر', maxLength: 60, autocomplete: 'off' });
   name.setAttribute('list', 'merchant-names');
   const phone = phoneInput();
-  const total = el('input', { placeholder: 'المبلغ', inputMode: 'decimal' });
-  const paid = el('input', { placeholder: 'المدفوع', inputMode: 'decimal' });
-  const phoneField = lab('الهاتف', phone);
   const known = () => merchants.find((m) => m.name === name.value.trim().replace(/\s+/g, ' '));
   const save = button('إنشاء فاتورة', attempt(error, async () => {
-    const totalPiastres = money(total), paidPiastres = money(paid);
-    validateQuickAccount({ totalPiastres, paidPiastres });
-    let merchant = known();
-    if (!merchant) {
-      merchant = { id: uid(), ...validateMerchant({ name: name.value, phone: phone.value }, merchants), createdAt: localToday() };
-      await setKV('settings', merchantKey(merchant.id), merchant);
-    }
-    location.hash = `#/merchants?m=${merchant.id}&new=1`;
+    const merchant = known();
+    if (merchant) { location.hash = `#/merchants?m=${merchant.id}&new=1`; return; }
+    const data = validateMerchant({ name: name.value, phone: phone.value }, merchants);
+    location.hash = `#/merchants?new=1&name=${encodeURIComponent(data.name)}&phone=${data.phone}`;
   }), 'btn');
   const form = el('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); save.click(); } },
-    lab('التاجر', name), phoneField, lab('المبلغ (جنيه)', total), lab('المدفوع (جنيه)', paid), save);
+    lab('التاجر', name), lab('الهاتف', phone), save);
   const names = el('datalist', { id: 'merchant-names' }, ...merchants.map((m) => el('option', { value: m.name })));
   return el('div', { className: 'card' }, el('h3', { textContent: 'إضافة سريعة' }), form, error, names);
 }
@@ -98,7 +96,7 @@ function collectRow(merchant, mine) {
   const error = el('div', { className: 'err' });
   const amount = el('input', { placeholder: 'المبلغ', inputMode: 'decimal' });
   const save = button('تحصيل', attempt(error, async () => {
-    const parts = allocatePayment(mine, money(amount));
+    const parts = allocatePayment(mine, money(amount, 'مبلغ التحصيل'));
     for (const part of parts) {
       const inv = mine.find((i) => i.id === part.id);
       await setKV('settings', merchantInvoiceKey(inv.id), { ...inv, payments: [...inv.payments, newPayment(part.amount, localToday())] });
@@ -170,14 +168,15 @@ function merchantFile(merchant, invoices, merchants) {
 }
 
 // ---------- فاتورة جديدة ----------
-async function newInvoice(merchant) {
+/** pending = تاجر جديد لم يُحفظ بعد: يُحفظ مع أول فاتورة فقط، فلا يبقى تاجر بلا فواتير لو انصرف المستخدم. */
+async function newInvoice(merchant, pending = false) {
   await loadCatalog();
   const items = [];
   const date = el('input', { type: 'date', value: localToday() });
   const total = el('input', { placeholder: 'الإجمالي بالجنيه', inputMode: 'decimal' });
   const paid = el('input', { placeholder: 'المدفوع بالجنيه (اختياري)', inputMode: 'decimal' });
   const list = el('div'), error = el('div', { className: 'err no-print' });
-  let manual = false;
+  let manual = false, saving = false;
   const redraw = () => {
     const sum = itemsSum(items);
     if (!manual && sum > 0) total.value = piastresText(sum);
@@ -187,17 +186,25 @@ async function newInvoice(merchant) {
   const onAdd = (item) => { items.push(item); redraw(); toast(`تمت إضافة البند (${items.length}) ✓`); };
   const builder = createItemBuilder({ exceptional: false, onAdd });
   const save = button('حفظ الفاتورة', attempt(error, async () => {
-    const totalPiastres = money(total), paidPiastres = money(paid);
+    const totalPiastres = money(total, 'الإجمالي'), paidPiastres = money(paid, 'المدفوع');
     validateMerchantInvoice({ date: date.value, items, totalPiastres, paidPiastres });
-    const payments = paidPiastres > 0 ? [newPayment(paidPiastres, date.value)] : [];
-    const inv = { id: uid(), merchantId: merchant.id, date: date.value, items, totalPiastres, payments, createdAt: nowISO() };
-    await setKV('settings', merchantInvoiceKey(inv.id), inv);
-    location.hash = `#/merchants?m=${merchant.id}&i=${inv.id}`;
+    if (saving) return;
+    saving = true;
+    try {
+      if (pending) {
+        const data = validateMerchant({ name: merchant.name, phone: merchant.phone }, merchantsFrom(await getAll('settings')));
+        await setKV('settings', merchantKey(merchant.id), { ...merchant, ...data });
+      }
+      const payments = paidPiastres > 0 ? [newPayment(paidPiastres, date.value)] : [];
+      const inv = { id: uid(), merchantId: merchant.id, date: date.value, items, totalPiastres, payments, createdAt: nowISO() };
+      await setKV('settings', merchantInvoiceKey(inv.id), inv);
+      location.hash = `#/merchants?m=${merchant.id}&i=${inv.id}`;
+    } catch (e) { saving = false; throw e; }
   }));
   redraw();
   return [
     el('div', { className: 'card inv-bar' }, el('h3', { textContent: `فاتورة جديدة للتاجر: ${merchant.name}` }),
-      link(`#/merchants?m=${merchant.id}`, 'رجوع', 'btn light')),
+      link(pending ? '#/merchants' : `#/merchants?m=${merchant.id}`, 'رجوع', 'btn light')),
     el('div', { className: 'card no-print' }, el('div', { className: 'row' }, lab('التاريخ', date))),
     builder.card,
     el('div', { className: 'card no-print' }, list,
@@ -231,7 +238,7 @@ async function invoiceView(merchant, inv) {
   const t = merchantInvoiceTotals(inv);
   const payAmount = el('input', { placeholder: `حتى ${formatEGP(t.remaining)}`, inputMode: 'decimal' });
   const pay = button('تسجيل دفعة', attempt(error, async () => {
-    const amount = money(payAmount);
+    const amount = money(payAmount, 'مبلغ الدفعة');
     if (amount <= 0) throw new Error('اكتب مبلغ الدفعة');
     if (amount > t.remaining) throw new Error(`الدفعة أكبر من المتبقي (${formatEGP(t.remaining)})`);
     await setKV('settings', merchantInvoiceKey(inv.id), { ...inv, payments: [...inv.payments, newPayment(amount, localToday())] });
@@ -255,10 +262,21 @@ async function invoiceView(merchant, inv) {
   ];
 }
 
+/** تاجر جديد قادم من «الإضافة السريعة» (لم يُحفظ): من الاسم والهاتف في الرابط، وإلا null. */
+function pendingMerchant(params, merchants) {
+  if (params.get('new') !== '1' || !params.get('name')) return null;
+  try {
+    return { id: uid(), ...validateMerchant({ name: params.get('name'), phone: params.get('phone') }, merchants), createdAt: localToday() };
+  } catch { return null; }
+}
+
 export async function renderMerchants(view, params) {
   const { merchants, invoices } = await load();
   const merchant = merchants.find((m) => m.id === params.get('m'));
-  if (!merchant) return view.append(...merchantsList({ merchants, invoices }));
+  if (!merchant) {
+    const draft = pendingMerchant(params, merchants);
+    return view.append(...(draft ? await newInvoice(draft, true) : merchantsList({ merchants, invoices })));
+  }
   const inv = invoices.find((i) => i.id === params.get('i') && i.merchantId === merchant.id);
   if (inv) return view.append(...(await invoiceView(merchant, inv)));
   if (params.get('new') === '1') return view.append(...(await newInvoice(merchant)));

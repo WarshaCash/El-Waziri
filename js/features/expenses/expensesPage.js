@@ -95,9 +95,9 @@ function monthFile({ ym, rows, business, error }) {
   const { from, to } = monthBounds(ym), sum = summarizeExpenses(rows);
   const picker = el('input', { type: 'month', value: ym, onchange: (e) => { if (isMonth(e.target.value)) goTo(e.target.value); } });
   const nav = el('div', { className: 'row no-print' }, lab('الشهر', picker),
-    el('button', { className: 'btn light', type: 'button', textContent: '◀ الشهر السابق', onclick: () => goTo(shiftMonth(ym, -1)) }),
-    el('button', { className: 'btn light', type: 'button', textContent: 'الشهر التالي ▶', onclick: () => goTo(shiftMonth(ym, 1)) }),
+    el('button', { className: 'btn light', type: 'button', textContent: '▶ الشهر التالي', onclick: () => goTo(shiftMonth(ym, 1)) }),
     el('button', { className: 'btn light', type: 'button', textContent: 'الشهر الحالي', onclick: () => goTo(localToday().slice(0, 7)) }),
+    el('button', { className: 'btn light', type: 'button', textContent: 'الشهر السابق ◀', onclick: () => goTo(shiftMonth(ym, -1)) }),
     el('button', { className: 'btn', type: 'button', textContent: 'طباعة مصروفات الشهر', onclick: () => {
       if (!rows.length) return toast('لا توجد مصروفات في هذا الشهر لطباعتها');
       printHtml(expenseReportHtml({ business, ym, rows, printedAt: localToday() }));

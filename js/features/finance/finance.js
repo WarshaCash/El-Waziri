@@ -1,5 +1,5 @@
 import { el } from '../../core/dom.js';
-import { getAll, get, getKV, setKV } from '../../infrastructure/db/store.js';
+import { getAll, get } from '../../infrastructure/db/store.js';
 import { addMoney, reverseRecord } from '../../infrastructure/repositories/ledgerRepository.js';
 import { invoiceTotals, customerStatement, customerBalance, treasuryBalance, cashSign } from '../../domain/accounting.js';
 import { parsePiastres, formatEGP } from '../../core/formatters.js';
@@ -37,7 +37,7 @@ export async function renderStatement(v, params) {
 }
 
 export async function renderTreasury(v) {
-  const [txs, opening] = await Promise.all([getAll('cashTransactions'), getKV('settings', 'treasuryOpening', 0)]);
+  const txs = await getAll('cashTransactions');
   const reversed = new Set(txs.filter(t => t.type === 'reversal').map(t => t.refId)), err = el('div', { className: 'err' });
   const guard = f => async () => { err.textContent = ''; try { await f(); navigate(); } catch (e) { err.textContent = e.message; } };
   const form = (kind, title) => {
@@ -46,13 +46,11 @@ export async function renderTreasury(v) {
       if (!cat.value.trim()) throw new Error('البند مطلوب'); const a = parsePiastres(amt.value); if (a <= 0) throw new Error('المبلغ يجب أن يكون أكبر من صفر'); if (!date.value) throw new Error('التاريخ مطلوب');
       await addMoney(kind, { date: date.value, category: cat.value.trim(), amountPiastres: a, notes: nt.value.trim(), treasuryId: 'main' }); }) })));
   };
-  const op = el('input', { value: (opening / 100).toFixed(2) });
   const label = { receipt: 'مقبوضات', expense: 'مصروف', income: 'إيراد', reversal: 'قيد عكسي' };
   txs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const rows = txs.map(t => [t.date, label[t.type] || t.type, t.label || '', (cashSign(t) < 0 ? '−' : '+') + formatEGP(t.amountPiastres),
     t.type !== 'reversal' && !reversed.has(t.refId) ? el('button', { className: 'btn danger no-print', textContent: 'إلغاء بقيد عكسي', onclick: guard(async () => { const r = prompt('سبب الإلغاء (مطلوب):'); if (r === null) throw new Error(''); await reverseRecord(t.refType, t.refId, r); }) }) : (t.type === 'reversal' ? '' : 'ملغاة')]);
-  v.append(el('div', { className: 'grid' }, kpi('رصيد الخزينة الرئيسية', formatEGP(treasuryBalance(opening, txs)))),
-    el('div', { className: 'card no-print' }, el('div', { className: 'row' }, lab('الرصيد الافتتاحي (جنيه)', op), el('button', { className: 'btn', textContent: 'حفظ', onclick: guard(async () => setKV('settings', 'treasuryOpening', parsePiastres(op.value))) }))),
+  v.append(el('div', { className: 'grid' }, kpi('رصيد الخزينة الرئيسية', formatEGP(treasuryBalance(txs)))),
     form('income', 'تسجيل إيراد آخر'), err, el('div', { className: 'card' }, el('h3', { textContent: 'حركة الخزينة' }), tbl(['التاريخ', 'النوع', 'البيان', 'المبلغ', ''], rows, 'لا توجد حركات.')));
 }
 

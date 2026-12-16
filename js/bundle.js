@@ -274,7 +274,7 @@ function cleanNewCustomer(input, normalizePhone) {
 }
 
 function insertCustomerViaInvoice(tx, fields) {
-  const customer = stamp({ openingBalancePiastres: 0, ...fields });
+  const customer = stamp({ ...fields });
   tx.objectStore('customers').add(customer);
   audit(tx, 'إضافة عميل', 'customer', customer.id, { name: customer.name, viaInvoice: true });
   return customer;
@@ -487,14 +487,12 @@ function validatePayment(p) {
 
 /** يوم الحركة YYYY-MM-DD فقط: بعض التواريخ تحمل وقتاً كاملاً (مثل createdAt) وبعضها يوماً فقط، ولا يصح ترتيبهما معاً كنصوص مختلفة الطول. */
 const dayOf = d => String(d ?? '').slice(0, 10);
-/** أولوية الحركات في اليوم الواحد: الرصيد الافتتاحي ثم الفاتورة ثم الدفعة. */
-const RANK = { opening: 0, invoice: 1, payment: 2 };
+/** أولوية الحركات في اليوم الواحد: الفاتورة ثم الدفعة. */
+const RANK = { invoice: 1, payment: 2 };
 
 /** كشف حساب زمني: مدين/دائن/رصيد بعد كل حركة (الرصيد الموجب = مستحق على العميل). */
 function customerStatement(customer, invoices, itemsByInvoice, payments) {
   const rows = [];
-  const ob = customer.openingBalancePiastres || 0;
-  if (ob) rows.push({ rank: RANK.opening, date: dayOf(customer.openingBalanceDate || customer.createdAt), type: 'رصيد افتتاحي', debit: Math.max(ob, 0), credit: Math.max(-ob, 0) });
   for (const inv of invoices.filter(i => i.status === 'active'))
     rows.push({ rank: RANK.invoice, date: dayOf(inv.invoiceDate), type: 'فاتورة', ref: inv.id, debit: Number.isInteger(inv.netContractPiastres) ? inv.netContractPiastres : sum((itemsByInvoice[inv.id] || []).map(lineTotal)), credit: 0 });
   for (const p of payments.filter(p => p.status === 'active'))
@@ -506,7 +504,7 @@ function customerStatement(customer, invoices, itemsByInvoice, payments) {
 }
 
 const cashSign = t => t.sign ?? (t.type === 'expense' ? -1 : 1);
-const treasuryBalance = (opening, txs) => opening + sum(txs.map(t => cashSign(t) * t.amountPiastres));
+const treasuryBalance = txs => sum(txs.map(t => cashSign(t) * t.amountPiastres));
 function customerBalance(customer, invoices, itemsByInvoice, payments) {
   const s = customerStatement(customer, invoices, itemsByInvoice, payments); return s.length ? s[s.length - 1].balance : 0;
 }
@@ -938,13 +936,6 @@ function validateMerchantInvoice({ date, items, totalPiastres, paidPiastres }) {
   return true;
 }
 
-/** حساب سريع بلا بنود: الإجمالي أكبر من صفر والمدفوع لا يزيد عنه. */
-function validateQuickAccount({ totalPiastres, paidPiastres }) {
-  if (!Number.isInteger(totalPiastres) || totalPiastres <= 0) throw new Error('اكتب المبلغ');
-  if (paidPiastres < 0 || paidPiastres > totalPiastres) throw new Error('المدفوع لا يزيد عن المبلغ');
-  return true;
-}
-
 /** يوزّع تحصيلاً من التاجر على فواتيره الأقدم فالأحدث: [{ id, amount }]. يرمي خطأ إن زاد عن المتبقي. */
 function allocatePayment(invoices, amountPiastres) {
   if (!Number.isInteger(amountPiastres) || amountPiastres <= 0) throw new Error('اكتب مبلغ التحصيل');
@@ -963,7 +954,7 @@ function allocatePayment(invoices, amountPiastres) {
   return out;
 }
 
-return {merchantKey, merchantInvoiceKey, merchantsFrom, merchantInvoicesFrom, validateMerchant, itemsSum, merchantInvoiceTotals, merchantAccount, validateMerchantInvoice, validateQuickAccount, allocatePayment};
+return {merchantKey, merchantInvoiceKey, merchantsFrom, merchantInvoicesFrom, validateMerchant, itemsSum, merchantInvoiceTotals, merchantAccount, validateMerchantInvoice, allocatePayment};
 })();
 __m["infrastructure/repositories/purgeRepository"] = (() => {
 // الحذف النهائي: يمسح الفاتورة (أو العميل بكل فواتيره) مع كل ما يتبعها كأنها لم تكن: البنود والدفعات وقيود الخزينة والأقساط
@@ -1439,7 +1430,7 @@ return {renderDashboard, renderProfile, renderCollectPage};
 })();
 __m["features/finance/finance"] = (() => {
 const {el} = __m["core/dom"];
-const {getAll, get, getKV, setKV} = __m["infrastructure/db/store"];
+const {getAll, get} = __m["infrastructure/db/store"];
 const {addMoney, reverseRecord} = __m["infrastructure/repositories/ledgerRepository"];
 const {invoiceTotals, customerStatement, customerBalance, treasuryBalance, cashSign} = __m["domain/accounting"];
 const {parsePiastres, formatEGP} = __m["core/formatters"];
@@ -1477,7 +1468,7 @@ async function renderStatement(v, params) {
 }
 
 async function renderTreasury(v) {
-  const [txs, opening] = await Promise.all([getAll('cashTransactions'), getKV('settings', 'treasuryOpening', 0)]);
+  const txs = await getAll('cashTransactions');
   const reversed = new Set(txs.filter(t => t.type === 'reversal').map(t => t.refId)), err = el('div', { className: 'err' });
   const guard = f => async () => { err.textContent = ''; try { await f(); navigate(); } catch (e) { err.textContent = e.message; } };
   const form = (kind, title) => {
@@ -1486,13 +1477,11 @@ async function renderTreasury(v) {
       if (!cat.value.trim()) throw new Error('البند مطلوب'); const a = parsePiastres(amt.value); if (a <= 0) throw new Error('المبلغ يجب أن يكون أكبر من صفر'); if (!date.value) throw new Error('التاريخ مطلوب');
       await addMoney(kind, { date: date.value, category: cat.value.trim(), amountPiastres: a, notes: nt.value.trim(), treasuryId: 'main' }); }) })));
   };
-  const op = el('input', { value: (opening / 100).toFixed(2) });
   const label = { receipt: 'مقبوضات', expense: 'مصروف', income: 'إيراد', reversal: 'قيد عكسي' };
   txs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const rows = txs.map(t => [t.date, label[t.type] || t.type, t.label || '', (cashSign(t) < 0 ? '−' : '+') + formatEGP(t.amountPiastres),
     t.type !== 'reversal' && !reversed.has(t.refId) ? el('button', { className: 'btn danger no-print', textContent: 'إلغاء بقيد عكسي', onclick: guard(async () => { const r = prompt('سبب الإلغاء (مطلوب):'); if (r === null) throw new Error(''); await reverseRecord(t.refType, t.refId, r); }) }) : (t.type === 'reversal' ? '' : 'ملغاة')]);
-  v.append(el('div', { className: 'grid' }, kpi('رصيد الخزينة الرئيسية', formatEGP(treasuryBalance(opening, txs)))),
-    el('div', { className: 'card no-print' }, el('div', { className: 'row' }, lab('الرصيد الافتتاحي (جنيه)', op), el('button', { className: 'btn', textContent: 'حفظ', onclick: guard(async () => setKV('settings', 'treasuryOpening', parsePiastres(op.value))) }))),
+  v.append(el('div', { className: 'grid' }, kpi('رصيد الخزينة الرئيسية', formatEGP(treasuryBalance(txs)))),
     form('income', 'تسجيل إيراد آخر'), err, el('div', { className: 'card' }, el('h3', { textContent: 'حركة الخزينة' }), tbl(['التاريخ', 'النوع', 'البيان', 'المبلغ', ''], rows, 'لا توجد حركات.')));
 }
 
@@ -1562,7 +1551,7 @@ const requireName = (value) => {
 async function addCustomer(input) {
   const fields = { ...input, phone: normalizePhone(input.phone) };
   return inTransaction(['customers', 'auditLogs'], (tx) => {
-    const customer = stamp({ openingBalancePiastres: 0, ...fields });
+    const customer = stamp({ ...fields });
     tx.objectStore('customers').add(customer);
     audit(tx, 'إضافة عميل', 'customer', customer.id, { name: customer.name });
     return customer;
@@ -2860,7 +2849,7 @@ function buildRoomFields(def, scope) {
     picks.append(pick);
   }
   const all = btn('mini-link', 'تحديد الكل', () => Object.values(states).forEach((s) => s.setOn(true)));
-  const none = btn('mini-link', 'مسح', () => Object.values(states).forEach((s) => s.setOn(false)));
+  const none = btn('mini-link', 'إلغاء الكل', () => Object.values(states).forEach((s) => s.setOn(false)));
   const title = el('div', { className: 'grp-t' }, el('span', { textContent: 'المشتملات' }), el('span', { className: 'grp-tools' }, all, none));
   scope.root.append(scope.req(el('div', { className: 'grp' }, title, picks), () => !Object.values(states).some((s) => s.selected)));
 
@@ -6253,9 +6242,9 @@ function monthFile({ ym, rows, business, error }) {
   const { from, to } = monthBounds(ym), sum = summarizeExpenses(rows);
   const picker = el('input', { type: 'month', value: ym, onchange: (e) => { if (isMonth(e.target.value)) goTo(e.target.value); } });
   const nav = el('div', { className: 'row no-print' }, lab('الشهر', picker),
-    el('button', { className: 'btn light', type: 'button', textContent: '◀ الشهر السابق', onclick: () => goTo(shiftMonth(ym, -1)) }),
-    el('button', { className: 'btn light', type: 'button', textContent: 'الشهر التالي ▶', onclick: () => goTo(shiftMonth(ym, 1)) }),
+    el('button', { className: 'btn light', type: 'button', textContent: '▶ الشهر التالي', onclick: () => goTo(shiftMonth(ym, 1)) }),
     el('button', { className: 'btn light', type: 'button', textContent: 'الشهر الحالي', onclick: () => goTo(localToday().slice(0, 7)) }),
+    el('button', { className: 'btn light', type: 'button', textContent: 'الشهر السابق ◀', onclick: () => goTo(shiftMonth(ym, -1)) }),
     el('button', { className: 'btn', type: 'button', textContent: 'طباعة مصروفات الشهر', onclick: () => {
       if (!rows.length) return toast('لا توجد مصروفات في هذا الشهر لطباعتها');
       printHtml(expenseReportHtml({ business, ym, rows, printedAt: localToday() }));
@@ -6320,7 +6309,7 @@ const {getAll, getKV, setKV} = __m["infrastructure/db/store"];
 const {loadCatalog} = __m["infrastructure/catalogStore"];
 const {formatDate, formatEGP, localToday, parsePiastres, uid, nowISO} = __m["core/formatters"];
 const {itemsSum, merchantAccount, merchantInvoiceKey, merchantInvoiceTotals, merchantInvoicesFrom, merchantKey,
-  merchantsFrom, validateMerchant, validateMerchantInvoice, validateQuickAccount, allocatePayment,} = __m["domain/merchants"];
+  merchantsFrom, validateMerchant, validateMerchantInvoice, allocatePayment,} = __m["domain/merchants"];
 const {toLatinDigits} = __m["core/validators"];
 const {lab} = __m["ui/controls"];
 const {toast} = __m["ui/ui"];
@@ -6337,7 +6326,11 @@ const table = (heads, rows) => el('table', {}, el('thead', {}, el('tr', {}, ...h
   el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map(cell)))));
 const button = (text, onclick, cls = 'btn') => el('button', { className: cls, type: 'button', textContent: text, onclick });
 const link = (href, text, cls = 'btn sm') => el('a', { className: cls, href, textContent: text });
-const money = (input) => { try { return input.value.trim() ? parsePiastres(input.value) : 0; } catch { return 0; } };
+/** مبلغ حقل بالقروش: الفارغ = 0، وأي نص غير صالح يرمي خطأً يظهر للمستخدم (بدل أن يُعامَل كصفر بصمت). */
+const money = (input, label = 'المبلغ') => {
+  if (!input.value.trim()) return 0;
+  try { return parsePiastres(input.value); } catch { throw new Error(`${label} غير صالح: اكتب أرقاماً فقط (مثل 1500 أو 1500.50)`); }
+};
 /** حقل هاتف: أرقام فقط وحتى 11 رقماً (يقبل الأرقام العربية). */
 const phoneInput = (value = '') => {
   const input = el('input', { placeholder: '11 رقماً', inputMode: 'numeric', maxLength: 11, value });
@@ -6361,28 +6354,22 @@ const attempt = (error, task) => async () => {
 };
 
 // ---------- قائمة التجار + إضافة سريعة ----------
-/** سطر واحد للإضافة السريعة: اسم التاجر (جديد أو موجود) + الهاتف + المبلغ + المدفوع؛ الهاتف يُستعمل فقط لو التاجر جديد. */
+/** إضافة سريعة: اسم التاجر (جديد أو موجود) + الهاتف (للجديد فقط) ثم فتح فاتورة جديدة.
+ *  التاجر الجديد لا يُحفظ إلا مع حفظ أول فاتورة له. */
 function quickCard(merchants) {
   const error = el('div', { className: 'err' });
   const name = el('input', { placeholder: 'اسم التاجر', maxLength: 60, autocomplete: 'off' });
   name.setAttribute('list', 'merchant-names');
   const phone = phoneInput();
-  const total = el('input', { placeholder: 'المبلغ', inputMode: 'decimal' });
-  const paid = el('input', { placeholder: 'المدفوع', inputMode: 'decimal' });
-  const phoneField = lab('الهاتف', phone);
   const known = () => merchants.find((m) => m.name === name.value.trim().replace(/\s+/g, ' '));
   const save = button('إنشاء فاتورة', attempt(error, async () => {
-    const totalPiastres = money(total), paidPiastres = money(paid);
-    validateQuickAccount({ totalPiastres, paidPiastres });
-    let merchant = known();
-    if (!merchant) {
-      merchant = { id: uid(), ...validateMerchant({ name: name.value, phone: phone.value }, merchants), createdAt: localToday() };
-      await setKV('settings', merchantKey(merchant.id), merchant);
-    }
-    location.hash = `#/merchants?m=${merchant.id}&new=1`;
+    const merchant = known();
+    if (merchant) { location.hash = `#/merchants?m=${merchant.id}&new=1`; return; }
+    const data = validateMerchant({ name: name.value, phone: phone.value }, merchants);
+    location.hash = `#/merchants?new=1&name=${encodeURIComponent(data.name)}&phone=${data.phone}`;
   }), 'btn');
   const form = el('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); save.click(); } },
-    lab('التاجر', name), phoneField, lab('المبلغ (جنيه)', total), lab('المدفوع (جنيه)', paid), save);
+    lab('التاجر', name), lab('الهاتف', phone), save);
   const names = el('datalist', { id: 'merchant-names' }, ...merchants.map((m) => el('option', { value: m.name })));
   return el('div', { className: 'card' }, el('h3', { textContent: 'إضافة سريعة' }), form, error, names);
 }
@@ -6412,7 +6399,7 @@ function collectRow(merchant, mine) {
   const error = el('div', { className: 'err' });
   const amount = el('input', { placeholder: 'المبلغ', inputMode: 'decimal' });
   const save = button('تحصيل', attempt(error, async () => {
-    const parts = allocatePayment(mine, money(amount));
+    const parts = allocatePayment(mine, money(amount, 'مبلغ التحصيل'));
     for (const part of parts) {
       const inv = mine.find((i) => i.id === part.id);
       await setKV('settings', merchantInvoiceKey(inv.id), { ...inv, payments: [...inv.payments, newPayment(part.amount, localToday())] });
@@ -6484,14 +6471,15 @@ function merchantFile(merchant, invoices, merchants) {
 }
 
 // ---------- فاتورة جديدة ----------
-async function newInvoice(merchant) {
+/** pending = تاجر جديد لم يُحفظ بعد: يُحفظ مع أول فاتورة فقط، فلا يبقى تاجر بلا فواتير لو انصرف المستخدم. */
+async function newInvoice(merchant, pending = false) {
   await loadCatalog();
   const items = [];
   const date = el('input', { type: 'date', value: localToday() });
   const total = el('input', { placeholder: 'الإجمالي بالجنيه', inputMode: 'decimal' });
   const paid = el('input', { placeholder: 'المدفوع بالجنيه (اختياري)', inputMode: 'decimal' });
   const list = el('div'), error = el('div', { className: 'err no-print' });
-  let manual = false;
+  let manual = false, saving = false;
   const redraw = () => {
     const sum = itemsSum(items);
     if (!manual && sum > 0) total.value = piastresText(sum);
@@ -6501,17 +6489,25 @@ async function newInvoice(merchant) {
   const onAdd = (item) => { items.push(item); redraw(); toast(`تمت إضافة البند (${items.length}) ✓`); };
   const builder = createItemBuilder({ exceptional: false, onAdd });
   const save = button('حفظ الفاتورة', attempt(error, async () => {
-    const totalPiastres = money(total), paidPiastres = money(paid);
+    const totalPiastres = money(total, 'الإجمالي'), paidPiastres = money(paid, 'المدفوع');
     validateMerchantInvoice({ date: date.value, items, totalPiastres, paidPiastres });
-    const payments = paidPiastres > 0 ? [newPayment(paidPiastres, date.value)] : [];
-    const inv = { id: uid(), merchantId: merchant.id, date: date.value, items, totalPiastres, payments, createdAt: nowISO() };
-    await setKV('settings', merchantInvoiceKey(inv.id), inv);
-    location.hash = `#/merchants?m=${merchant.id}&i=${inv.id}`;
+    if (saving) return;
+    saving = true;
+    try {
+      if (pending) {
+        const data = validateMerchant({ name: merchant.name, phone: merchant.phone }, merchantsFrom(await getAll('settings')));
+        await setKV('settings', merchantKey(merchant.id), { ...merchant, ...data });
+      }
+      const payments = paidPiastres > 0 ? [newPayment(paidPiastres, date.value)] : [];
+      const inv = { id: uid(), merchantId: merchant.id, date: date.value, items, totalPiastres, payments, createdAt: nowISO() };
+      await setKV('settings', merchantInvoiceKey(inv.id), inv);
+      location.hash = `#/merchants?m=${merchant.id}&i=${inv.id}`;
+    } catch (e) { saving = false; throw e; }
   }));
   redraw();
   return [
     el('div', { className: 'card inv-bar' }, el('h3', { textContent: `فاتورة جديدة للتاجر: ${merchant.name}` }),
-      link(`#/merchants?m=${merchant.id}`, 'رجوع', 'btn light')),
+      link(pending ? '#/merchants' : `#/merchants?m=${merchant.id}`, 'رجوع', 'btn light')),
     el('div', { className: 'card no-print' }, el('div', { className: 'row' }, lab('التاريخ', date))),
     builder.card,
     el('div', { className: 'card no-print' }, list,
@@ -6545,7 +6541,7 @@ async function invoiceView(merchant, inv) {
   const t = merchantInvoiceTotals(inv);
   const payAmount = el('input', { placeholder: `حتى ${formatEGP(t.remaining)}`, inputMode: 'decimal' });
   const pay = button('تسجيل دفعة', attempt(error, async () => {
-    const amount = money(payAmount);
+    const amount = money(payAmount, 'مبلغ الدفعة');
     if (amount <= 0) throw new Error('اكتب مبلغ الدفعة');
     if (amount > t.remaining) throw new Error(`الدفعة أكبر من المتبقي (${formatEGP(t.remaining)})`);
     await setKV('settings', merchantInvoiceKey(inv.id), { ...inv, payments: [...inv.payments, newPayment(amount, localToday())] });
@@ -6569,10 +6565,21 @@ async function invoiceView(merchant, inv) {
   ];
 }
 
+/** تاجر جديد قادم من «الإضافة السريعة» (لم يُحفظ): من الاسم والهاتف في الرابط، وإلا null. */
+function pendingMerchant(params, merchants) {
+  if (params.get('new') !== '1' || !params.get('name')) return null;
+  try {
+    return { id: uid(), ...validateMerchant({ name: params.get('name'), phone: params.get('phone') }, merchants), createdAt: localToday() };
+  } catch { return null; }
+}
+
 async function renderMerchants(view, params) {
   const { merchants, invoices } = await load();
   const merchant = merchants.find((m) => m.id === params.get('m'));
-  if (!merchant) return view.append(...merchantsList({ merchants, invoices }));
+  if (!merchant) {
+    const draft = pendingMerchant(params, merchants);
+    return view.append(...(draft ? await newInvoice(draft, true) : merchantsList({ merchants, invoices })));
+  }
   const inv = invoices.find((i) => i.id === params.get('i') && i.merchantId === merchant.id);
   if (inv) return view.append(...(await invoiceView(merchant, inv)));
   if (params.get('new') === '1') return view.append(...(await newInvoice(merchant)));
@@ -7446,7 +7453,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = '7a33bf45da38';
+const BUILD_ID = '519aaf7a1584';
 
 return {BUILD_ID};
 })();

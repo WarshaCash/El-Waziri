@@ -13,7 +13,7 @@ const requireName = (value) => {
 export async function addCustomer(input) {
   const fields = { ...input, phone: normalizePhone(input.phone) };
   return inTransaction(['customers', 'auditLogs'], (tx) => {
-    const customer = stamp({ openingBalancePiastres: 0, ...fields });
+    const customer = stamp({ ...fields });
     tx.objectStore('customers').add(customer);
     audit(tx, 'إضافة عميل', 'customer', customer.id, { name: customer.name });
     return customer;

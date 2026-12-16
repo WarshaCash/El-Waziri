@@ -30,7 +30,7 @@ export function cleanNewCustomer(input, normalizePhone) {
 }
 
 export function insertCustomerViaInvoice(tx, fields) {
-  const customer = stamp({ openingBalancePiastres: 0, ...fields });
+  const customer = stamp({ ...fields });
   tx.objectStore('customers').add(customer);
   audit(tx, 'إضافة عميل', 'customer', customer.id, { name: customer.name, viaInvoice: true });
   return customer;
