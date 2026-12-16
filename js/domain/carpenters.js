@@ -8,7 +8,7 @@ import { ROOM_INCLUDES, KID_INCLUDES } from './catalog/roomParts.js';
 
 /** بنود كل عفش التي يصمّمها النجار (مثل مشتملات الغرفة في الفاتورة). المدير يضيف بنوداً أخرى من الشاشة وتُحفظ له. */
 const WHOLE = 'قطعة كاملة';
-export const DEFAULT_PARTS = {
+const DEFAULT_PARTS = {
   'نوم': [...ROOM_INCLUDES.map(([, name]) => name), 'غرفة كاملة'],
   'أطفال': [...KID_INCLUDES.map(([, name]) => name), 'غرفة كاملة'],
   'مطبخ': ['ضلفة', 'وحدة أرضية', 'وحدة علوية', 'مطبخ كامل'],
@@ -40,7 +40,7 @@ export function validateCarpenterName(name, existing) {
 }
 
 /** تسجيل تصميم: النوع من القائمة، العدد صحيح موجب، وأجر القطعة بالقروش أكبر من صفر. */
-export function validateWork({ date, piece, part, count, unitPiastres, notes }) {
+function validateWork({ date, piece, part, count, unitPiastres, notes }) {
   const partName = String(part || '').trim().replace(/\s+/g, ' ');
   const n = Number(count);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) throw new Error('التاريخ مطلوب');
@@ -52,6 +52,21 @@ export function validateWork({ date, piece, part, count, unitPiastres, notes }) 
   return { date, piece, part: partName, count: n, unitPiastres, notes: String(notes || '').trim() };
 }
 
+/** عدة بنود لعفش واحد دفعة واحدة: السطور التي بلا عدد تُتجاهل، ولكل سطر فيه عدد يلزم أجر أكبر من صفر. */
+export function validateWorkLines({ date, piece, lines, notes }) {
+  const filled = lines.filter((l) => String(l.count ?? '').trim() !== '' && Number(l.count) !== 0);
+  if (!filled.length) throw new Error('اكتب عدد القطع في بند واحد على الأقل');
+  const seen = new Set();
+  return filled.map((l) => {
+    const name = String(l.part || '').trim().replace(/\s+/g, ' ');
+    if (!name) throw new Error('اكتب اسم البند الذي أضفته');
+    if (seen.has(name)) throw new Error(`البند «${name}» مكرر`);
+    seen.add(name);
+    if (!Number.isInteger(l.unitPiastres) || l.unitPiastres <= 0) throw new Error(`اكتب أجر القطعة للبند «${name}»`);
+    return validateWork({ date, piece, part: name, count: l.count, unitPiastres: l.unitPiastres, notes });
+  });
+}
+
 export const workTotal = (w) => w.count * w.unitPiastres;
 const sum = (list) => list.reduce((s, x) => s + x, 0);
 
@@ -60,7 +75,7 @@ export const carpenterPayments = (carpenter, expenses) => expenses
   .filter((e) => e.status === 'active' && e.carpenterId === carpenter.id)
   .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
-/** حساب النجار: ما صمّمه لكل نوع، الإجمالي، المدفوع، المتبقي (لا يقل عن صفر)، وما دُفع زيادة إن وُجد. */
+/** حساب النجار: ما صمّمه لكل نوع، الإجمالي، المدفوع، المتبقي له (لا يقل عن صفر)، وما دُفع مقدماً قبل تنفيذه (overpaid). */
 export function carpenterAccount(carpenter, expenses) {
   const work = carpenter.work || [];
   const byPiece = CARPENTER_PIECES.map((piece) => {
@@ -75,10 +90,9 @@ export function carpenterAccount(carpenter, expenses) {
   return { byPiece, total, paid, remaining: Math.max(total - paid, 0), overpaid: Math.max(paid - total, 0) };
 }
 
-/** آخر أجر استُعمل لهذا البند (أو لهذا العفش إن لم يُسجَّل البند) عند هذا النجار، أو null. */
-export function lastRate(carpenter, piece, part) {
-  const same = (carpenter.work || []).filter((w) => w.piece === piece);
-  const rows = same.some((w) => w.part === part) ? same.filter((w) => w.part === part) : same;
+/** آخر أجر سُجّل لهذا البند بالذات عند هذا النجار، أو null إن لم يُسجَّل من قبل (لا يُستعار أجر بند آخر). */
+export function lastPartRate(carpenter, piece, part) {
+  const rows = (carpenter.work || []).filter((w) => w.piece === piece && w.part === part);
   return rows.length ? rows[rows.length - 1].unitPiastres : null;
 }
 

@@ -3,6 +3,7 @@ import { loadAll, custData, balText, openPalette, openCollect, isSettled } from 
 import { icon } from '../../ui/ui.js';
 import { openDeleteInvoice } from '../invoices/invoiceDelete.js';
 import { navigate } from '../../shell/router.js';
+import { carpentersPanel } from '../expenses/carpentersPanel.js';
 import { invoiceTotals } from '../../domain/accounting.js';
 import { formatEGP, formatDate } from '../../core/formatters.js';
 
@@ -22,9 +23,10 @@ export async function renderDashboard(v) {
   v.append(
     el('div', { className: 'tiles' }, tile('فاتورة جديدة', '#/invoices/new'), tile('تحصيل دفعة', null, () => openPalette('collect')), tile('العملاء', '#/customers'), tile('المصروفات', '#/expenses'), tile('الخزينة', '#/treasury')),
     el('div', { className: 'grid' }, kpi('إجمالي المستحق على العملاء', formatEGP(due.reduce((s, r) => s + r.balance, 0))), kpi('إجمالي المدفوع من العملاء', formatEGP(paidTotal)), kpi('تحصيل اليوم', formatEGP(todayTotal)), kpi('العملاء', String(d.c.length)), kpi('الفواتير', String(d.i.length))),
-    el('div', { className: 'cols2' },
+    el('div', { className: 'cols2 with-cp' },
       el('div', { className: 'card' }, el('h3', { textContent: 'أعلى المديونيات' }), tbl(['العميل', 'المستحق', ''], due.slice(0, 6).map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id))]), 'لا توجد مديونيات.')),
-      el('div', { className: 'card' }, el('h3', { textContent: 'آخر الفواتير' }), tbl(['التاريخ', 'العميل', 'الإجمالي', ''], latest.map(i => [formatDate(i.invoiceDate), cname[i.customerId] || '—', formatEGP(i.netContractPiastres), link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm')]), 'لا توجد فواتير بعد.'))));
+      el('div', { className: 'card' }, el('h3', { textContent: 'آخر الفواتير' }), tbl(['التاريخ', 'العميل', 'الإجمالي', ''], latest.map(i => [formatDate(i.invoiceDate), cname[i.customerId] || '—', formatEGP(i.netContractPiastres), link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm')]), 'لا توجد فواتير بعد.')),
+      await carpentersPanel()));
 }
 
 /** ملف العميل: كل ما يخصه في صفحة واحدة. */

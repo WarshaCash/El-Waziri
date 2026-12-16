@@ -147,7 +147,7 @@ def build():
     stamp_version(build_id())
     modules = discover_modules()
     order = dependency_order(modules)
-    parts = ["/* ملف مولَّد من build.py — لا تعدّله يدوياً */", "(() => { 'use strict'; const __m = {};"]
+    parts = ["/* © XERNEL0x58 — جميع الحقوق محفوظة. ملف مولَّد من build.py — لا تعدّله يدوياً */", "(() => { 'use strict'; const __m = {};"]
     parts += [wrap_module(key, modules[key]) for key in order]
     parts.append("})();")
     write(os.path.join(JS, 'bundle.js'), '\n'.join(parts))

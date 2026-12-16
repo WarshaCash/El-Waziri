@@ -47,7 +47,7 @@ const attempt = (error, task) => async () => {
 };
 
 // ---------- قائمة التجار + إضافة سريعة ----------
-/** سطر واحد للإضافة السريعة: اسم التاجر (جديد أو موجود) + المبلغ + المدفوع؛ الهاتف يظهر فقط لو الاسم جديد. */
+/** سطر واحد للإضافة السريعة: اسم التاجر (جديد أو موجود) + الهاتف + المبلغ + المدفوع؛ الهاتف يُستعمل فقط لو التاجر جديد. */
 function quickCard(merchants) {
   const error = el('div', { className: 'err' });
   const name = el('input', { placeholder: 'اسم التاجر', maxLength: 60, autocomplete: 'off' });
@@ -57,10 +57,7 @@ function quickCard(merchants) {
   const paid = el('input', { placeholder: 'المدفوع', inputMode: 'decimal' });
   const phoneField = lab('الهاتف', phone);
   const known = () => merchants.find((m) => m.name === name.value.trim().replace(/\s+/g, ' '));
-  const sync = () => { phoneField.hidden = !name.value.trim() || !!known(); };
-  name.oninput = sync;
-  sync();
-  const save = button('حفظ', attempt(error, async () => {
+  const save = button('إنشاء فاتورة', attempt(error, async () => {
     const totalPiastres = money(total), paidPiastres = money(paid);
     validateQuickAccount({ totalPiastres, paidPiastres });
     let merchant = known();
@@ -68,13 +65,8 @@ function quickCard(merchants) {
       merchant = { id: uid(), ...validateMerchant({ name: name.value, phone: phone.value }, merchants), createdAt: localToday() };
       await setKV('settings', merchantKey(merchant.id), merchant);
     }
-    const day = localToday();
-    const payments = paidPiastres > 0 ? [newPayment(paidPiastres, day)] : [];
-    const inv = { id: uid(), merchantId: merchant.id, date: day, items: [], totalPiastres, payments, createdAt: nowISO() };
-    await setKV('settings', merchantInvoiceKey(inv.id), inv);
-    toast(`تم تسجيل ${formatEGP(totalPiastres)} على ${merchant.name} ✓`);
-    navigate();
-  }));
+    location.hash = `#/merchants?m=${merchant.id}&new=1`;
+  }), 'btn');
   const form = el('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); save.click(); } },
     lab('التاجر', name), phoneField, lab('المبلغ (جنيه)', total), lab('المدفوع (جنيه)', paid), save);
   const names = el('datalist', { id: 'merchant-names' }, ...merchants.map((m) => el('option', { value: m.name })));

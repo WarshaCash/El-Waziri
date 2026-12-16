@@ -12,7 +12,7 @@ function below1000(n) {
   return out.join(' و');
 }
 /** عدد صحيح موجب → كلمات */
-export function numberInWords(n) {
+function numberInWords(n) {
   if (!Number.isInteger(n) || n < 0) throw new Error('عدد غير صالح');
   if (n === 0) return 'صفر';
   const groups = []; let x = n; while (x > 0) { groups.push(x % 1000); x = Math.floor(x / 1000); }

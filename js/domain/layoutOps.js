@@ -2,7 +2,7 @@
 export const round = (v, d = 2) => { const k = 10 ** d; return Math.round((Number(v) + Number.EPSILON) * k) / k; };
 export const snap = (v, step) => step > 0 ? round(Math.round(v / step) * step) : round(v);
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-export function bbox(els) {
+function bbox(els) {
   if (!els.length) return null;
   const x1 = Math.min(...els.map(e => e.x)), y1 = Math.min(...els.map(e => e.y)), x2 = Math.max(...els.map(e => e.x + e.w)), y2 = Math.max(...els.map(e => e.y + e.h));
   return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };

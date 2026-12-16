@@ -1,4 +1,4 @@
-/* ملف مولَّد من build.py — لا تعدّله يدوياً */
+/* © XERNEL0x58 — جميع الحقوق محفوظة. ملف مولَّد من build.py — لا تعدّله يدوياً */
 (() => { 'use strict'; const __m = {};
 __m["core/dom"] = (() => {
 function el(t, props = {}, ...kids) { const e = Object.assign(document.createElement(t), props); e.append(...kids); return e; }
@@ -73,14 +73,7 @@ __m["infrastructure/db/connection"] = (() => {
 // الاتصال بقاعدة IndexedDB وتحويل طلباتها إلى Promise. لا منطق عمل هنا.
 const {DATABASE_NAME, DATABASE_VERSION, migrations} = __m["infrastructure/db/schema"];
 
-let databaseName = DATABASE_NAME;
 let opening = null;
-
-/** يغيّر اسم القاعدة قبل أول فتح (للاختبارات فقط، حتى لا تلمس بيانات المستخدم). */
-function useDatabase(name) {
-  if (opening) throw new Error('القاعدة مفتوحة بالفعل');
-  databaseName = name;
-}
 
 function upgrade(event, db) {
   for (let version = event.oldVersion + 1; version <= event.newVersion; version++) migrations[version](db);
@@ -89,7 +82,7 @@ function upgrade(event, db) {
 function openDB() {
   if (opening) return opening;
   const attempt = new Promise((resolve, reject) => {
-    const req = indexedDB.open(databaseName, DATABASE_VERSION);
+    const req = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
     req.onupgradeneeded = (event) => upgrade(event, req.result);
     // التحديث معلّق لأن نافذة أخرى للنظام ما زالت تفتح الإصدار القديم: يكتمل الفتح تلقائياً حين تُغلق
     req.onblocked = () => alert('أغلق بقية نوافذ النظام المفتوحة في المتصفح ليكتمل تحديث قاعدة البيانات.');
@@ -123,7 +116,7 @@ const finished = (tx) => new Promise((resolve, reject) => {
   tx.onabort = () => reject(tx.error || new Error('أُلغيت المعاملة'));
 });
 
-return {useDatabase, openDB, request, finished};
+return {openDB, request, finished};
 })();
 __m["infrastructure/sync/journal"] = (() => {
 // يلتقط كل ما تكتبه المعاملة (add/put/delete) مع الصورة السابقة للسجل (للتراجع إن فشل التأكيد على الشيت)، دون تغيير سلوكها.
@@ -573,7 +566,7 @@ const navGroups = [];
 
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 
-/** تسجيل مسار واحد (يُستعمل داخلياً ويمكن استعماله للاختبارات). */
+/** تسجيل مسار واحد. */
 const route = (path, title, render, navPath = path) => routes.set(path, { title, render, navPath });
 
 /** تسجيل ميزات كاملة: مساراتها وعناصر قائمتها. يُستدعى مرة واحدة عند البدء. */
@@ -839,6 +832,21 @@ function validateWork({ date, piece, part, count, unitPiastres, notes }) {
   return { date, piece, part: partName, count: n, unitPiastres, notes: String(notes || '').trim() };
 }
 
+/** عدة بنود لعفش واحد دفعة واحدة: السطور التي بلا عدد تُتجاهل، ولكل سطر فيه عدد يلزم أجر أكبر من صفر. */
+function validateWorkLines({ date, piece, lines, notes }) {
+  const filled = lines.filter((l) => String(l.count ?? '').trim() !== '' && Number(l.count) !== 0);
+  if (!filled.length) throw new Error('اكتب عدد القطع في بند واحد على الأقل');
+  const seen = new Set();
+  return filled.map((l) => {
+    const name = String(l.part || '').trim().replace(/\s+/g, ' ');
+    if (!name) throw new Error('اكتب اسم البند الذي أضفته');
+    if (seen.has(name)) throw new Error(`البند «${name}» مكرر`);
+    seen.add(name);
+    if (!Number.isInteger(l.unitPiastres) || l.unitPiastres <= 0) throw new Error(`اكتب أجر القطعة للبند «${name}»`);
+    return validateWork({ date, piece, part: name, count: l.count, unitPiastres: l.unitPiastres, notes });
+  });
+}
+
 const workTotal = (w) => w.count * w.unitPiastres;
 const sum = (list) => list.reduce((s, x) => s + x, 0);
 
@@ -847,7 +855,7 @@ const carpenterPayments = (carpenter, expenses) => expenses
   .filter((e) => e.status === 'active' && e.carpenterId === carpenter.id)
   .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 
-/** حساب النجار: ما صمّمه لكل نوع، الإجمالي، المدفوع، المتبقي (لا يقل عن صفر)، وما دُفع زيادة إن وُجد. */
+/** حساب النجار: ما صمّمه لكل نوع، الإجمالي، المدفوع، المتبقي له (لا يقل عن صفر)، وما دُفع مقدماً قبل تنفيذه (overpaid). */
 function carpenterAccount(carpenter, expenses) {
   const work = carpenter.work || [];
   const byPiece = CARPENTER_PIECES.map((piece) => {
@@ -862,17 +870,16 @@ function carpenterAccount(carpenter, expenses) {
   return { byPiece, total, paid, remaining: Math.max(total - paid, 0), overpaid: Math.max(paid - total, 0) };
 }
 
-/** آخر أجر استُعمل لهذا البند (أو لهذا العفش إن لم يُسجَّل البند) عند هذا النجار، أو null. */
-function lastRate(carpenter, piece, part) {
-  const same = (carpenter.work || []).filter((w) => w.piece === piece);
-  const rows = same.some((w) => w.part === part) ? same.filter((w) => w.part === part) : same;
+/** آخر أجر سُجّل لهذا البند بالذات عند هذا النجار، أو null إن لم يُسجَّل من قبل (لا يُستعار أجر بند آخر). */
+function lastPartRate(carpenter, piece, part) {
+  const rows = (carpenter.work || []).filter((w) => w.piece === piece && w.part === part);
   return rows.length ? rows[rows.length - 1].unitPiastres : null;
 }
 
 /** عنوان تصميم للعرض: «نوم — دولاب» (أو العفش فقط للسجلات القديمة بلا بند). */
 const workTitle = (w) => (w.part ? `${w.piece} — ${w.part}` : w.piece);
 
-return {CARPENTER_PIECES, DEFAULT_PARTS, partsFor, CARPENTER_PARTS_KEY, carpenterKey, carpentersFrom, validateCarpenterName, validateWork, workTotal, carpenterPayments, carpenterAccount, lastRate, workTitle};
+return {CARPENTER_PIECES, partsFor, CARPENTER_PARTS_KEY, carpenterKey, carpentersFrom, validateCarpenterName, validateWorkLines, workTotal, carpenterPayments, carpenterAccount, lastPartRate, workTitle};
 })();
 __m["domain/merchants"] = (() => {
 // التجار الذين يشترون عفشاً جاهزاً ويبيعونه لعملائهم: السجلات تُحفظ في الإعدادات (merchant:<id> و merchantInvoice:<id>).
@@ -1087,12 +1094,301 @@ async function openDeleteInvoice(inv, customerName, t, onDone) {
 
 return {openDeleteInvoice};
 })();
+__m["features/expenses/carpentersPanel"] = (() => {
+// حسابات النجارين: قائمة بكل النجارين مع تسديد سريع من السطر نفسه، وفتح الحساب الكامل عند الحاجة.
+// الدفع مقدماً هو الأصل: يُسدَّد للنجار قبل التنفيذ، ثم تُسجَّل البنود التي صمّمها فتُخصم من رصيده المقدَّم.
+const {el} = __m["core/dom"];
+const {getAll, getKV, setKV} = __m["infrastructure/db/store"];
+const {addMoney} = __m["infrastructure/repositories/ledgerRepository"];
+const {deleteCarpenterForever, deleteExpenseForever} = __m["infrastructure/repositories/purgeRepository"];
+const {formatEGP, formatDate, parsePiastres, localToday, uid} = __m["core/formatters"];
+const {CARPENTER_PARTS_KEY, CARPENTER_PIECES, carpenterAccount, carpenterKey, carpenterPayments, carpentersFrom,
+  lastPartRate, partsFor, validateCarpenterName, validateWorkLines, workTitle, workTotal,} = __m["domain/carpenters"];
+const {toast} = __m["ui/ui"];
+const {navigate} = __m["shell/router"];
+
+let selectedId = null; // النجار المفتوح حسابه (null = القائمة)
+const memory = { piece: '', drafts: {} }; // آخر عفش اختير + ما كُتب في السطور ولم يُسجَّل بعد (يبقى بعد تحديث البطاقة)
+
+const piastres = (input) => { try { return parsePiastres(input.value); } catch { return 0; } };
+const saveCarpenter = (carpenter) => setKV('settings', carpenterKey(carpenter.id), carpenter);
+const readCarpenter = (id) => getKV('settings', carpenterKey(id), null);
+const money = (p) => formatEGP(p);
+const field = (cls, props) => el('input', { className: cls, ...props });
+const button = (text, onclick, cls = 'btn') => el('button', { className: cls, type: 'button', textContent: text, onclick });
+const sortNewest = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+
+/** أقرب عنصر قابل للتمرير حول البطاقة، لنعيد الشاشة لمكانها بعد تحديث الصفحة كلها. */
+function scroller(node) {
+  for (let p = node.parentElement; p; p = p.parentElement) {
+    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+
+/** يحدّث شاشة المصروفات كلها (بعد دفعة) مع بقاء مكان التمرير. */
+async function reloadPage(root) {
+  const top = scroller(root).scrollTop;
+  await navigate();
+  const fresh = document.getElementById('view')?.firstElementChild;
+  if (fresh) scroller(fresh).scrollTop = top;
+}
+
+/** حالة الحساب بالكلمات: مستحق للنجار، أو مقدَّم له قبل التنفيذ، أو مصفّى. */
+function standing(account) {
+  if (account.remaining > 0) return { text: `مستحق له ${money(account.remaining)}`, cls: 'due' };
+  if (account.overpaid > 0) return { text: `رصيد مقدَّم ${money(account.overpaid)}`, cls: 'adv' };
+  return { text: account.total ? 'الحساب مصفّى' : 'لا حركات', cls: '' };
+}
+
+// ---------- القائمة: نجار في كل سطر مع تسديد سريع ----------
+function listRow(carpenter, expenses, date, run, root) {
+  const account = carpenterAccount(carpenter, expenses);
+  const state = standing(account);
+  const last = carpenterPayments(carpenter, expenses).sort(sortNewest)[0];
+  const amount = field('cp-m', { placeholder: 'المبلغ', inputMode: 'decimal', title: `دفعة للنجار ${carpenter.name}` });
+  const pay = run(async () => {
+    const value = piastres(amount);
+    if (value <= 0) throw new Error(`اكتب مبلغ الدفعة للنجار ${carpenter.name}`);
+    await addMoney('expense', {
+      date: date.value, category: `دفعة نجار: ${carpenter.name}`, workshop: 'carpentry',
+      amountPiastres: value, notes: '', carpenterId: carpenter.id,
+    });
+    toast(`تم دفع ${money(value)} للنجار ${carpenter.name} ✓`);
+  }, () => reloadPage(root));
+  const open = () => { selectedId = carpenter.id; draw(root, true); };
+  const who = el('button', { className: 'cp-who', type: 'button', onclick: open },
+    el('b', { textContent: carpenter.name }),
+    el('small', { className: 'cp-state ' + state.cls, textContent: state.text }),
+    el('small', { className: 'cp-last', textContent: last ? `آخر دفعة: ${money(last.amountPiastres)} — ${formatDate(last.date)}` : '' }));
+  return el('form', { className: 'cp-line ' + state.cls, onsubmit: (e) => { e.preventDefault(); pay(); } },
+    who, amount, el('button', { className: 'btn', textContent: 'تسديد' }), button('فتح الحساب', open, 'btn light sm'));
+}
+
+function listView(root, carpenters, expenses, run) {
+  const nameInput = field('cp-name', { placeholder: 'اسم نجار جديد', maxLength: 60 });
+  const addCarpenter = run(async () => {
+    const carpenter = { id: uid(), name: validateCarpenterName(nameInput.value, carpenters), createdAt: localToday(), work: [] };
+    await saveCarpenter(carpenter);
+    toast(`تمت إضافة النجار ${carpenter.name} ✓`);
+  });
+  const add = el('form', { className: 'cp-add', onsubmit: (e) => { e.preventDefault(); addCarpenter(); } },
+    nameInput, el('button', { className: 'btn light', textContent: '＋ نجار' }));
+  const date = field('cp-d', { type: 'date', value: localToday(), title: 'تاريخ الدفعة' });
+  const dateBox = el('div', { className: 'cp-date' }, el('span', { textContent: 'تاريخ الدفعة:' }), date);
+  const head = el('div', { className: 'cp-tabs' }, dateBox, add);
+  if (!carpenters.length) return [head, el('div', { className: 'empty', textContent: 'لا يوجد نجارون بعد. أضف أول نجار من الأعلى.' })];
+  const rows = carpenters.map((c) => listRow(c, expenses, date, run, root));
+  const due = carpenters.reduce((s, c) => s + carpenterAccount(c, expenses).remaining, 0);
+  const adv = carpenters.reduce((s, c) => s + carpenterAccount(c, expenses).overpaid, 0);
+  const totals = el('div', { className: 'cp-totals' }, el('span', { textContent: `مستحق للنجارين: ${money(due)}` }),
+    el('span', { textContent: `مقدَّم لهم: ${money(adv)}` }));
+  return [head, el('div', { className: 'cp-list' }, ...rows), totals];
+}
+
+// ---------- الحساب الكامل ----------
+function summary(account) {
+  const kpi = (t, v, cls = '') => el('div', { className: 'cp-k ' + cls }, el('span', { textContent: t }), el('b', { textContent: v }));
+  const third = account.overpaid > 0 && account.remaining === 0
+    ? kpi('رصيد مقدَّم (قبل التنفيذ)', money(account.overpaid), 'adv') : kpi('المتبقي له', money(account.remaining), 'due');
+  const counts = account.byPiece.map((g) => {
+    const parts = g.parts.map((p) => (p.part ? `${p.part} × ${p.count}` : `× ${p.count}`)).join('، ');
+    return el('div', {}, el('b', { textContent: `${g.piece}: ` }), parts);
+  });
+  return el('div', {}, el('div', { className: 'cp-kpis' }, kpi('إجمالي ما صمّمه', money(account.total)),
+    kpi('المدفوع', money(account.paid)), third), counts.length ? el('div', { className: 'cp-counts' }, ...counts) : '');
+}
+
+const chipRow = (labels, current, pick) => el('div', { className: 'opts cp-chips' },
+  ...labels.map((name) => el('button', {
+    className: 'opt' + (name === current ? ' on' : ''), type: 'button', textContent: name, onclick: () => pick(name),
+  })));
+
+/** دفعة من داخل الحساب (يجوز أن تكون مقدماً أكبر من المتبقي). */
+function payRow(carpenter, account, date, run, root) {
+  const amount = field('cp-m', { placeholder: 'المبلغ', inputMode: 'decimal' });
+  const all = account.remaining > 0
+    ? [button('المتبقي كله', () => { amount.value = String(account.remaining / 100); }, 'btn light sm')] : [];
+  const submit = run(async () => {
+    const value = piastres(amount);
+    if (value <= 0) throw new Error('اكتب مبلغ الدفعة');
+    await addMoney('expense', {
+      date: date.value, category: `دفعة نجار: ${carpenter.name}`, workshop: 'carpentry',
+      amountPiastres: value, notes: '', carpenterId: carpenter.id,
+    });
+    toast(`تم دفع ${money(value)} للنجار ${carpenter.name} ✓`);
+  }, () => reloadPage(root));
+  return el('form', { className: 'cp-row', onsubmit: (e) => { e.preventDefault(); submit(); } },
+    el('b', { textContent: 'دفع مقدماً:' }), amount, ...all, el('button', { className: 'btn', textContent: 'تسديد' }));
+}
+
+/** سطر بند: «دولاب = [عدد] [أجر] [إضافة]» ويُحسب إجماليه فوراً، وزر الإضافة يسجّل هذا البند وحده. */
+function partLine(carpenter, piece, name, hooks) {
+  const custom = name === null;
+  const draftKey = custom ? null : `${carpenter.id}|${piece}|${name}`;
+  const draft = (draftKey && memory.drafts[draftKey]) || {};
+  const nameBox = custom ? field('cp-pname', { placeholder: 'اسم البند', maxLength: 40 })
+    : el('span', { className: 'cp-pname', textContent: name });
+  const count = field('cp-n', {
+    type: 'number', min: 0, step: 1, placeholder: '0', inputMode: 'numeric', title: 'العدد', value: draft.count || '',
+  });
+  const known = custom ? null : lastPartRate(carpenter, piece, name);
+  const rate = field('cp-m', {
+    placeholder: 'الأجر', inputMode: 'decimal', title: 'أجر القطعة (ج.م)', value: draft.rate ?? (known ? String(known / 100) : ''),
+  });
+  const sub = el('output', { className: 'cp-sub' });
+  const add = el('button', { className: 'btn sm cp-add1', type: 'button', textContent: 'إضافة', onclick: () => hooks.add(self) });
+  // خانة الحذف محجوزة في كل سطر: ظهور زر الحذف لا يحرّك زر الإضافة ولا باقي الخانات
+  const del = custom ? el('button', {
+    className: 'cp-del', type: 'button', textContent: '✕', title: 'حذف هذا البند', onclick: () => hooks.remove(self),
+  }) : el('span', { className: 'cp-del-slot' });
+  const node = el('div', { className: 'cp-part' + (custom ? ' custom' : '') },
+    nameBox, el('span', { className: 'cp-eq', textContent: '=' }), count, rate, sub, add, del);
+  const line = () => ({ part: custom ? nameBox.value : name, count: count.value, unitPiastres: piastres(rate) });
+  function refresh() {
+    const n = Number(count.value) || 0;
+    node.classList.toggle('on', n > 0);
+    sub.textContent = n > 0 && piastres(rate) > 0 ? money(n * piastres(rate)) : '';
+    if (draftKey) memory.drafts[draftKey] = { count: count.value, rate: rate.value };
+  }
+  const enter = (e) => { if (e.key === 'Enter') { e.preventDefault(); hooks.add(self); } };
+  count.oninput = refresh; rate.oninput = refresh;
+  count.onkeydown = enter; rate.onkeydown = enter;
+  const self = { node, line, forget: () => { if (draftKey) delete memory.drafts[draftKey]; } };
+  refresh();
+  return self;
+}
+
+/** تسجيل ما صمّمه النجار: اختر العفش ← اكتب العدد أمام البند ← «إضافة» بجانبه تسجّل هذا البند فوراً. */
+function workRow(carpenter, date, run, customParts) {
+  let piece = CARPENTER_PIECES.includes(memory.piece) ? memory.piece : '';
+  let lines = [];
+  const box = el('div', { className: 'cp-work' });
+  const list = el('div', { className: 'cp-parts' });
+  const save = run(async (row) => {
+    const [entry] = validateWorkLines({ date: date.value, piece, lines: [row.line()], notes: '' });
+    const fresh = await readCarpenter(carpenter.id);
+    await saveCarpenter({ ...fresh, work: [...(fresh.work || []), { id: uid(), ...entry }] });
+    if (!partsFor(piece, customParts).includes(entry.part)) { // البند الجديد يُحفظ ليظهر سطراً جاهزاً في المرات القادمة
+      const saved = await getKV('settings', CARPENTER_PARTS_KEY, {});
+      await setKV('settings', CARPENTER_PARTS_KEY, { ...saved, [piece]: [...new Set([...(saved[piece] || []), entry.part])] });
+    }
+    row.forget();
+    toast(`تم تسجيل ${workTitle(entry)} × ${entry.count} ✓`);
+  });
+  const remove = (row) => { lines = lines.filter((l) => l !== row); row.node.remove(); };
+  const hooks = { add: (row) => save(row), remove };
+  const build = () => {
+    lines = piece ? partsFor(piece, customParts).map((name) => partLine(carpenter, piece, name, hooks)) : [];
+    list.replaceChildren(...lines.map((l) => l.node));
+  };
+  const addCustom = () => {
+    const extra = partLine(carpenter, piece, null, hooks);
+    lines.push(extra);
+    list.append(extra.node);
+    extra.node.querySelector('input').focus();
+  };
+  const draw = () => {
+    const more = el('button', { className: 'opt cp-more', type: 'button', textContent: '＋ بند آخر', onclick: addCustom });
+    box.replaceChildren(el('b', { textContent: 'العفش' }),
+      chipRow(CARPENTER_PIECES, piece, (name) => { piece = name; memory.piece = name; build(); draw(); }),
+      ...(piece ? [el('b', { textContent: `${piece} — العدد والأجر لكل بند` }), list, more] : []));
+  };
+  build();
+  draw();
+  return el('form', { className: 'cp-row cp-form', onsubmit: (e) => e.preventDefault() }, box);
+}
+
+/** دفعات التسديد بالتواريخ (الأحدث أولاً) مع إجماليها. */
+function paymentsTable(carpenter, expenses, run, root) {
+  const pays = carpenterPayments(carpenter, expenses).sort(sortNewest);
+  if (!pays.length) return el('div', { className: 'empty', textContent: 'لا توجد دفعات تسديد بعد.' });
+  const drop = (e) => run(async () => {
+    if (!confirm(`حذف دفعة ${money(e.amountPiastres)} نهائياً؟ ستُمحى من حساب النجار ومن الخزينة كأنها لم تكن.`)) return;
+    await deleteExpenseForever(e.id);
+  }, () => reloadPage(root));
+  const tr = (e) => el('tr', { className: 'cp-pay' }, el('td', { className: 'd', textContent: formatDate(e.date) }),
+    el('td', { className: 'm', textContent: money(e.amountPiastres) }),
+    el('td', { className: 'x' }, button('✕', drop(e), 'btn sm danger')));
+  const sum = pays.reduce((s, e) => s + e.amountPiastres, 0);
+  const foot = el('tr', { className: 'cp-sum' }, el('td', { className: 'd', textContent: `الإجمالي (${pays.length} دفعة)` }),
+    el('td', { className: 'm', textContent: money(sum) }), el('td', { className: 'x' }));
+  return el('table', { className: 'cp-hist pays' }, el('tbody', {}, ...pays.map(tr), foot));
+}
+
+/** ما صمّمه النجار بالتواريخ (الأحدث أولاً). */
+function workTable(carpenter, run) {
+  const rows = [...(carpenter.work || [])].sort(sortNewest);
+  if (!rows.length) return el('div', { className: 'empty', textContent: 'لم تُسجَّل تصميمات بعد.' });
+  const drop = (w) => run(async () => {
+    if (!confirm(`حذف «${workTitle(w)} × ${w.count}»؟`)) return;
+    const fresh = await readCarpenter(carpenter.id);
+    await saveCarpenter({ ...fresh, work: fresh.work.filter((x) => x.id !== w.id) });
+  });
+  const tr = (w) => el('tr', {}, el('td', { className: 'd', textContent: formatDate(w.date) }),
+    el('td', { className: 't', textContent: `${workTitle(w)} × ${w.count}  (${money(w.unitPiastres)} للقطعة)` }),
+    el('td', { className: 'm', textContent: money(workTotal(w)) }), el('td', { className: 'x' }, button('✕', drop(w), 'btn sm danger')));
+  return el('table', { className: 'cp-hist work' }, el('tbody', {}, ...rows.map(tr)));
+}
+
+/** حذف نجار نهائياً مع تصميماته ودفعاته (وقيودها في الخزينة). */
+const dropCarpenter = (carpenter, expenses, run, root) => run(async () => {
+  const paid = carpenterPayments(carpenter, expenses).length;
+  const text = `حذف النجار «${carpenter.name}» نهائياً مع ${(carpenter.work || []).length} تسجيل تصميم و${paid} دفعة؟`
+    + '\nستُمحى دفعاته من الخزينة أيضاً كأنها لم تكن، ولا يمكن التراجع.';
+  if (!confirm(text)) return;
+  await deleteCarpenterForever(carpenter.id);
+  selectedId = null;
+  toast('تم حذف النجار');
+}, () => reloadPage(root));
+
+function accountView(root, carpenter, expenses, customParts, run) {
+  const account = carpenterAccount(carpenter, expenses);
+  const date = field('cp-d', { type: 'date', value: localToday(), title: 'تاريخ العملية' });
+  const back = button('→ القائمة', () => { selectedId = null; draw(root, true); }, 'btn light sm');
+  const state = standing(account);
+  const head = el('div', { className: 'cp-head' }, back, el('h4', { textContent: carpenter.name }),
+    el('small', { className: 'cp-state ' + state.cls, textContent: state.text }));
+  return [head, summary(account), el('div', { className: 'cp-date' }, el('span', { textContent: 'التاريخ:' }), date),
+    payRow(carpenter, account, date, run, root), workRow(carpenter, date, run, customParts),
+    el('h4', { className: 'cp-sec', textContent: 'دفعات التسديد' }), paymentsTable(carpenter, expenses, run, root),
+    el('h4', { className: 'cp-sec', textContent: 'ما صمّمه النجار' }), workTable(carpenter, run),
+    button('حذف هذا النجار نهائياً', dropCarpenter(carpenter, expenses, run, root), 'btn danger sm')];
+}
+
+async function draw(root, jump = false) {
+  const [settings, expenses] = await Promise.all([getAll('settings'), getAll('expenses')]);
+  const carpenters = carpentersFrom(settings);
+  const customParts = settings.find((r) => r.key === CARPENTER_PARTS_KEY)?.value || {};
+  const open = carpenters.find((c) => c.id === selectedId);
+  if (!open) selectedId = null;
+  const error = el('div', { className: 'err' });
+  /** ينفّذ إجراءً ويعرض خطأه، ثم يحدّث البطاقة (أو ما يُمرَّر بدلاً منها). */
+  const run = (task, after = () => draw(root)) => async (...args) => {
+    error.textContent = '';
+    try { await task(...args); await after(); } catch (e) { error.textContent = e.message; }
+  };
+  const body = open ? accountView(root, open, expenses, customParts, run) : listView(root, carpenters, expenses, run);
+  root.replaceChildren(el('h3', { textContent: 'حسابات النجارين' }), error, ...body);
+  if (jump) root.scrollIntoView({ block: 'start' });
+}
+
+/** بطاقة حسابات النجارين (تُحدّث نفسها دون إعادة تحميل الصفحة). */
+async function carpentersPanel() {
+  const root = el('div', { className: 'card no-print cp' });
+  await draw(root);
+  return root;
+}
+
+return {carpentersPanel};
+})();
 __m["features/finance/desk"] = (() => {
 const {el} = __m["core/dom"];
 const {loadAll, custData, balText, openPalette, openCollect, isSettled} = __m["features/quickAccess/quick"];
 const {icon} = __m["ui/ui"];
 const {openDeleteInvoice} = __m["features/invoices/invoiceDelete"];
 const {navigate} = __m["shell/router"];
+const {carpentersPanel} = __m["features/expenses/carpentersPanel"];
 const {invoiceTotals} = __m["domain/accounting"];
 const {formatEGP, formatDate} = __m["core/formatters"];
 
@@ -1112,9 +1408,10 @@ async function renderDashboard(v) {
   v.append(
     el('div', { className: 'tiles' }, tile('فاتورة جديدة', '#/invoices/new'), tile('تحصيل دفعة', null, () => openPalette('collect')), tile('العملاء', '#/customers'), tile('المصروفات', '#/expenses'), tile('الخزينة', '#/treasury')),
     el('div', { className: 'grid' }, kpi('إجمالي المستحق على العملاء', formatEGP(due.reduce((s, r) => s + r.balance, 0))), kpi('إجمالي المدفوع من العملاء', formatEGP(paidTotal)), kpi('تحصيل اليوم', formatEGP(todayTotal)), kpi('العملاء', String(d.c.length)), kpi('الفواتير', String(d.i.length))),
-    el('div', { className: 'cols2' },
+    el('div', { className: 'cols2 with-cp' },
       el('div', { className: 'card' }, el('h3', { textContent: 'أعلى المديونيات' }), tbl(['العميل', 'المستحق', ''], due.slice(0, 6).map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id))]), 'لا توجد مديونيات.')),
-      el('div', { className: 'card' }, el('h3', { textContent: 'آخر الفواتير' }), tbl(['التاريخ', 'العميل', 'الإجمالي', ''], latest.map(i => [formatDate(i.invoiceDate), cname[i.customerId] || '—', formatEGP(i.netContractPiastres), link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm')]), 'لا توجد فواتير بعد.'))));
+      el('div', { className: 'card' }, el('h3', { textContent: 'آخر الفواتير' }), tbl(['التاريخ', 'العميل', 'الإجمالي', ''], latest.map(i => [formatDate(i.invoiceDate), cname[i.customerId] || '—', formatEGP(i.netContractPiastres), link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm')]), 'لا توجد فواتير بعد.')),
+      await carpentersPanel()));
 }
 
 /** ملف العميل: كل ما يخصه في صفحة واحدة. */
@@ -1473,7 +1770,7 @@ const sizeKind = {
   },
 };
 
-return {SIZE_UNITS, sizeUnitOf, sizeKind};
+return {sizeUnitOf, sizeKind};
 })();
 __m["domain/catalog/kinds/fixedKind"] = (() => {
 /** قسم بنص ثابت لا يحتاج أي إدخال. */
@@ -3097,7 +3394,7 @@ function makeZip(files) {
   return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
 }
 
-return {crc32, makeZip};
+return {makeZip};
 })();
 __m["infrastructure/fileSave"] = (() => {
 // حفظ ملف للمستخدم بأمان: نافذة «حفظ باسم» المباشرة في Chrome/Edge (لا تمر بمدير التنزيلات فلا «فشل»)،
@@ -3344,7 +3641,7 @@ async function writeFileTo(root, path, data) {
   const w = await (await d.getFileHandle(name, { create: true })).createWritable(); await w.write(data); await w.close();
 }
 
-return {validateBackup, downloadBackup, restoreBackup, customerFolderName, safeName, buildCustomerFiles, saveHandle, loadHandle, backupToFolder, downloadCustomerZip, writeFileTo};
+return {validateBackup, downloadBackup, restoreBackup, customerFolderName, safeName, saveHandle, loadHandle, backupToFolder, downloadCustomerZip, writeFileTo};
 })();
 __m["infrastructure/assets/logoData"] = (() => {
 // مولَّد من build.py: الشعار كبيانات مضمّنة لتوليد ملف PDF
@@ -4047,7 +4344,7 @@ async function importTemplateJSON(text) {
   const saved = await saveTemplate(t); if (typeof o.bgData === 'string' && o.bgData.startsWith('data:image/')) await setBg(saved.id, o.bgData); return saved;
 }
 
-return {THEME_LABELS, FONTS, TYPE_NAMES, newElement, builtinTemplates, normalizeTemplate, getTemplates, getTemplate, saveTemplate, deleteTemplate, duplicateTemplate, restoreBuiltin, getBg, setBg, exportTemplateJSON, importTemplateJSON};
+return {THEME_LABELS, FONTS, TYPE_NAMES, newElement, normalizeTemplate, getTemplates, getTemplate, saveTemplate, deleteTemplate, duplicateTemplate, restoreBuiltin, getBg, setBg, exportTemplateJSON, importTemplateJSON};
 })();
 __m["core/words"] = (() => {
 // تفقيط المبالغ بالعربية (جنيه مصري). المدخل بالقروش (عدد صحيح). مثال: 10300000 → «مائة وثلاثة آلاف جنيه فقط لا غير»
@@ -4088,7 +4385,7 @@ function amountInWords(piastres) {
   return out.join(' و') + ' فقط لا غير';
 }
 
-return {numberInWords, amountInWords};
+return {amountInWords};
 })();
 __m["features/printing/fields"] = (() => {
 // حقول البيانات المتاحة للقوالب + بيانات المعرض والشروط. لا حسابات هنا: كل الأرقام من accounting.js.
@@ -4137,7 +4434,7 @@ function resolveField(ctx, key) {
 const fillTokens = (text, ctx) => String(text ?? '').replace(/\{([\w.]+)\}/g, (m, k) => FIELDS.some(f => f[0] === k) ? resolveField(ctx, k) : m);
 
 
-return {lineTotal, DEFAULT_CLAUSE_TEXT, TERM_SECTIONS, DEFAULT_BIZ, getBiz, saveBiz, FIELDS, fieldLabel, makeCtx, resolveField, fillTokens};
+return {lineTotal, DEFAULT_CLAUSE_TEXT, TERM_SECTIONS, getBiz, saveBiz, FIELDS, fieldLabel, makeCtx, resolveField, fillTokens};
 })();
 __m["features/printing/renderKit"] = (() => {
 // أدوات صغيرة مشتركة بين وحدات عرض الطباعة.
@@ -4758,7 +5055,7 @@ function parseRange(str, total) {
   if (!out.size) throw new Error('لا توجد صفحات ضمن هذا النطاق'); return [...out].sort((x, y) => x - y);
 }
 
-return {round, snap, clamp, bbox, alignElements, centerOnPage, distribute, sameSize, reorder, parseRange};
+return {round, snap, clamp, alignElements, centerOnPage, distribute, sameSize, reorder, parseRange};
 })();
 __m["features/printing/printing"] = (() => {
 // خط الطباعة: طباعة بمقاس الورق الحقيقي 100% (بلا Fit to Page)، تصدير PDF بمقاس الورق، صفحة معايرة بالمليمتر.
@@ -5535,7 +5832,7 @@ function cropEditor(init, onChange) {
   return { root: el('div', { className: 'crop-col' }, page, cap), set: m => { b = fitBox(boxFromMargins(m)); draw(); } };
 }
 
-return {PAGE_W, cm, toMm, boxFromMargins, marginsOf, fitBox, resizeBox, cropEditor};
+return {cm, toMm, cropEditor};
 })();
 __m["features/settings/samplePrintData"] = (() => {
 // بيانات فاتورة تجريبية لطباعة «صفحة اختبار» تُظهر أثر الهوامش دون أي بيانات حقيقية.
@@ -5860,210 +6157,6 @@ const settingsFeature = {
 
 return {settingsFeature};
 })();
-__m["features/expenses/carpentersPanel"] = (() => {
-// حسابات النجارين: بطاقة واحدة سريعة. اختر النجار ← سجّل ما صمّمه أو ادفع له في سطر واحد ← السجل كله في جدول واحد.
-const {el} = __m["core/dom"];
-const {getAll, getKV, setKV} = __m["infrastructure/db/store"];
-const {addMoney} = __m["infrastructure/repositories/ledgerRepository"];
-const {deleteCarpenterForever, deleteExpenseForever} = __m["infrastructure/repositories/purgeRepository"];
-const {formatEGP, formatDate, parsePiastres, localToday, uid} = __m["core/formatters"];
-const {CARPENTER_PARTS_KEY, CARPENTER_PIECES, carpenterAccount, carpenterKey, carpenterPayments, carpentersFrom,
-  lastRate, partsFor, validateCarpenterName, validateWork, workTitle, workTotal,} = __m["domain/carpenters"];
-const {toast} = __m["ui/ui"];
-const {navigate} = __m["shell/router"];
-
-let selectedId = null; // النجار المفتوح (يبقى مفتوحاً بعد كل عملية)
-const memory = { piece: '', part: '' }; // آخر عفش وبند سُجّلا: يبقيان مختارين فيكفي العدد والأجر
-
-const piastres = (input) => { try { return parsePiastres(input.value); } catch { return 0; } };
-const saveCarpenter = (carpenter) => setKV('settings', carpenterKey(carpenter.id), carpenter);
-const readCarpenter = (id) => getKV('settings', carpenterKey(id), null);
-
-/** أقرب عنصر قابل للتمرير حول البطاقة، لنعيد الشاشة لمكانها بعد تحديث الصفحة كلها. */
-function scroller(node) {
-  for (let p = node.parentElement; p; p = p.parentElement) {
-    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;
-  }
-  return document.scrollingElement || document.documentElement;
-}
-
-/** يحدّث شاشة المصروفات كلها (بعد دفعة) مع بقاء مكان التمرير. */
-async function reloadPage(root) {
-  const top = scroller(root).scrollTop;
-  await navigate();
-  const fresh = document.getElementById('view')?.firstElementChild;
-  if (fresh) scroller(fresh).scrollTop = top;
-}
-
-const field = (cls, props) => el('input', { className: cls, ...props });
-const button = (text, onclick, cls = 'btn') => el('button', { className: cls, type: 'button', textContent: text, onclick });
-const money = (p) => formatEGP(p);
-
-function tabs(carpenters, expenses, onPick, nameInput, onAdd) {
-  const chips = carpenters.map((c) => {
-    const left = carpenterAccount(c, expenses).remaining;
-    const chip = el('button', { className: 'opt' + (c.id === selectedId ? ' on' : ''), type: 'button', onclick: () => onPick(c.id) },
-      c.name, el('small', { className: 'cp-left', textContent: left ? ` — ${money(left)}` : '' }));
-    return chip;
-  });
-  const addButton = el('button', { className: 'btn light', textContent: '＋ نجار' });
-  const add = el('form', { className: 'cp-add', onsubmit: (e) => { e.preventDefault(); onAdd(); } }, nameInput, addButton);
-  return el('div', { className: 'cp-tabs' }, el('div', { className: 'opts' }, ...chips), add);
-}
-
-function summary(account) {
-  const kpi = (t, v, cls = '') => el('div', { className: 'cp-k ' + cls }, el('span', { textContent: t }), el('b', { textContent: v }));
-  const counts = account.byPiece.map((g) => {
-    const parts = g.parts.map((p) => (p.part ? `${p.part} × ${p.count}` : `× ${p.count}`)).join('، ');
-    return el('div', {}, el('b', { textContent: `${g.piece}: ` }), parts);
-  });
-  return el('div', {}, el('div', { className: 'cp-kpis' }, kpi('الإجمالي', money(account.total)), kpi('المدفوع', money(account.paid)),
-    kpi('المتبقي', money(account.remaining), 'due')), counts.length ? el('div', { className: 'cp-counts' }, ...counts) : '');
-}
-
-const chipRow = (labels, current, pick, extra = []) => el('div', { className: 'opts cp-chips' },
-  ...labels.map((name) => el('button', {
-    className: 'opt' + (name === current ? ' on' : ''), type: 'button', textContent: name, onclick: () => pick(name),
-  })),
-  ...extra);
-
-/** تسجيل ما صمّمه النجار مثل شاشة الفاتورة: اختر العفش ← اختر البند بداخله ← اكتب العدد والأجر. */
-function workRow(carpenter, date, run, customParts) {
-  const keep = memory.part && partsFor(memory.piece, customParts).includes(memory.part);
-  let { piece, part } = keep ? memory : { piece: '', part: '' };
-  let adding = false;
-  const count = field('cp-n', { type: 'number', min: 1, step: 1, value: 1, inputMode: 'numeric', title: 'العدد' });
-  const rate = field('cp-m', { placeholder: 'أجر القطعة (ج.م)', inputMode: 'decimal' });
-  const other = field('cp-m', { placeholder: 'اكتب اسم البند', maxLength: 40 });
-  const box = el('div', { className: 'cp-work' });
-  const refill = () => {
-    const last = piece && part ? lastRate(carpenter, piece, part) : null;
-    rate.value = last ? String(last / 100) : '';
-  };
-  const draw = () => {
-    const parts = piece ? partsFor(piece, customParts) : [];
-    const more = piece ? [el('button', { className: 'opt' + (adding ? ' on' : ''), type: 'button', textContent: '＋ بند آخر',
-      onclick: () => { adding = true; part = ''; draw(); other.focus(); } })] : [];
-    const partsRow = piece ? chipRow(parts, adding ? '' : part, (name) => { part = name; adding = false; refill(); draw(); }, more) : '';
-    const pickPiece = (name) => { piece = name; part = ''; adding = false; refill(); draw(); };
-    box.replaceChildren(el('b', { textContent: 'العفش' }), chipRow(CARPENTER_PIECES, piece, pickPiece),
-      ...(piece ? [el('b', { textContent: piece }), partsRow] : []),
-      ...(adding ? [other] : []),
-      ...(piece ? [el('b', { textContent: 'العدد والأجر' }), el('div', { className: 'cp-row-in' }, count, rate,
-        el('button', { className: 'btn', type: 'submit', textContent: 'إضافة' }))] : []));
-  };
-  const submit = run(async () => {
-    const chosen = adding ? other.value : part;
-    const work = validateWork({ date: date.value, piece, part: chosen, count: count.value, unitPiastres: piastres(rate), notes: '' });
-    const fresh = await readCarpenter(carpenter.id);
-    await saveCarpenter({ ...fresh, work: [...(fresh.work || []), { id: uid(), ...work }] });
-    if (adding) { // البند الجديد يُحفظ ليظهر زراً في المرات القادمة
-      const saved = await getKV('settings', CARPENTER_PARTS_KEY, {});
-      await setKV('settings', CARPENTER_PARTS_KEY, { ...saved, [piece]: [...new Set([...(saved[piece] || []), work.part])] });
-    }
-    Object.assign(memory, { piece, part: work.part });
-    toast(`تم تسجيل ${workTitle(work)} × ${work.count} ✓`);
-  });
-  refill();
-  draw();
-  return el('form', { className: 'cp-row cp-form', onsubmit: (e) => { e.preventDefault(); submit(); } }, box);
-}
-
-function payRow(carpenter, account, date, run, root) {
-  const amount = field('cp-m', { placeholder: 'المبلغ', inputMode: 'decimal' });
-  const all = button('المتبقي كله', () => { amount.value = String(account.remaining / 100); }, 'btn light sm');
-  const submit = run(async () => {
-    const value = piastres(amount);
-    if (value <= 0) throw new Error('اكتب مبلغ الدفعة');
-    if (value > account.remaining) throw new Error(`الدفعة أكبر من المتبقي (${money(account.remaining)})`);
-    await addMoney('expense', {
-      date: date.value, category: `دفعة نجار: ${carpenter.name}`, workshop: 'carpentry',
-      amountPiastres: value, notes: '', carpenterId: carpenter.id,
-    });
-    toast(`تم دفع ${money(value)} للنجار ${carpenter.name} ✓`);
-  }, () => reloadPage(root));
-  return el('form', { className: 'cp-row', onsubmit: (e) => { e.preventDefault(); submit(); } },
-    el('b', { textContent: 'دفع:' }), amount, all, el('button', { className: 'btn', textContent: 'تسديد' }));
-}
-
-/** سجل واحد يجمع التصميمات والدفعات بترتيب التاريخ (الأحدث أولاً). */
-function history(carpenter, expenses, run, root) {
-  const rows = [
-    ...(carpenter.work || []).map((w) => ({ kind: 'work', date: w.date, w })),
-    ...carpenterPayments(carpenter, expenses).map((e) => ({ kind: 'pay', date: e.date, e })),
-  ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  if (!rows.length) return el('div', { className: 'empty', textContent: 'لا توجد حركات بعد.' });
-  const dropWork = (w) => run(async () => {
-    if (!confirm(`حذف «${workTitle(w)} × ${w.count}»؟`)) return;
-    const fresh = await readCarpenter(carpenter.id);
-    await saveCarpenter({ ...fresh, work: fresh.work.filter((x) => x.id !== w.id) });
-  });
-  const dropPay = (e) => run(async () => {
-    if (!confirm(`حذف دفعة ${money(e.amountPiastres)} نهائياً؟ ستُمحى من حساب النجار ومن الخزينة كأنها لم تكن.`)) return;
-    await deleteExpenseForever(e.id);
-  }, () => reloadPage(root));
-  const x = (fn) => button('✕', fn, 'btn sm danger');
-  const line = (r) => (r.kind === 'work'
-    ? [formatDate(r.date), `${workTitle(r.w)} × ${r.w.count}  (${money(r.w.unitPiastres)} للقطعة)`, money(workTotal(r.w)), x(dropWork(r.w))]
-    : [formatDate(r.date), 'دفعة', `− ${money(r.e.amountPiastres)}`, x(dropPay(r.e))]);
-  const cell = (c) => (c instanceof Node ? el('td', {}, c) : el('td', { textContent: c }));
-  const tr = (r) => el('tr', { className: r.kind === 'pay' ? 'cp-pay' : '' }, ...line(r).map(cell));
-  return el('table', { className: 'cp-hist' }, el('tbody', {}, ...rows.map(tr)));
-}
-
-/** حذف نجار نهائياً مع تصميماته ودفعاته (وقيودها في الخزينة). */
-const dropCarpenter = (carpenter, expenses, run, root) => run(async () => {
-  const paid = carpenterPayments(carpenter, expenses).length;
-  const text = `حذف النجار «${carpenter.name}» نهائياً مع ${(carpenter.work || []).length} تسجيل تصميم و${paid} دفعة؟`
-    + '\nستُمحى دفعاته من الخزينة أيضاً كأنها لم تكن، ولا يمكن التراجع.';
-  if (!confirm(text)) return;
-  await deleteCarpenterForever(carpenter.id);
-  selectedId = null;
-  toast('تم حذف النجار');
-}, () => reloadPage(root));
-
-async function draw(root) {
-  const [settings, expenses] = await Promise.all([getAll('settings'), getAll('expenses')]);
-  const carpenters = carpentersFrom(settings);
-  const customParts = settings.find((r) => r.key === CARPENTER_PARTS_KEY)?.value || {};
-  if (!carpenters.some((c) => c.id === selectedId)) selectedId = carpenters[0]?.id ?? null;
-  const open = carpenters.find((c) => c.id === selectedId);
-  const error = el('div', { className: 'err' });
-  /** ينفّذ إجراءً ويعرض خطأه، ثم يحدّث البطاقة (أو ما يُمرَّر بدلاً منها). */
-  const run = (task, after = () => draw(root)) => async () => {
-    error.textContent = '';
-    try { await task(); await after(); } catch (e) { error.textContent = e.message; }
-  };
-  const nameInput = field('cp-name', { placeholder: 'اسم نجار جديد', maxLength: 60 });
-  const addCarpenter = run(async () => {
-    const carpenter = { id: uid(), name: validateCarpenterName(nameInput.value, carpenters), createdAt: localToday(), work: [] };
-    await saveCarpenter(carpenter);
-    selectedId = carpenter.id;
-  });
-  const pick = (id) => { selectedId = id; draw(root); };
-  const parts = [el('h3', { textContent: 'حسابات النجارين' }), tabs(carpenters, expenses, pick, nameInput, addCarpenter), error];
-  if (open) {
-    const account = carpenterAccount(open, expenses);
-    const date = field('cp-d', { type: 'date', value: localToday(), title: 'تاريخ العملية' });
-    parts.push(summary(account), el('div', { className: 'cp-date' }, el('span', { textContent: 'التاريخ:' }), date),
-      workRow(open, date, run, customParts), payRow(open, account, date, run, root),
-      history(open, expenses, run, root),
-      button('حذف هذا النجار نهائياً', dropCarpenter(open, expenses, run, root), 'btn danger sm'));
-  } else {
-    parts.push(el('div', { className: 'empty', textContent: 'لا يوجد نجارون بعد.' }));
-  }
-  root.replaceChildren(...parts);
-}
-
-/** بطاقة حسابات النجارين (تُحدّث نفسها دون إعادة تحميل الصفحة). */
-async function carpentersPanel() {
-  const root = el('div', { className: 'card no-print cp' });
-  await draw(root);
-  return root;
-}
-
-return {carpentersPanel};
-})();
 __m["features/expenses/expensesPage"] = (() => {
 // قسم المصروفات: تسجيل مصروف (مع الورشة المصروف عليها) + ملف مستقل لكل شهر من 1 إلى آخر يوم، قابل للطباعة.
 const {el} = __m["core/dom"];
@@ -6268,7 +6361,7 @@ const attempt = (error, task) => async () => {
 };
 
 // ---------- قائمة التجار + إضافة سريعة ----------
-/** سطر واحد للإضافة السريعة: اسم التاجر (جديد أو موجود) + المبلغ + المدفوع؛ الهاتف يظهر فقط لو الاسم جديد. */
+/** سطر واحد للإضافة السريعة: اسم التاجر (جديد أو موجود) + الهاتف + المبلغ + المدفوع؛ الهاتف يُستعمل فقط لو التاجر جديد. */
 function quickCard(merchants) {
   const error = el('div', { className: 'err' });
   const name = el('input', { placeholder: 'اسم التاجر', maxLength: 60, autocomplete: 'off' });
@@ -6278,10 +6371,7 @@ function quickCard(merchants) {
   const paid = el('input', { placeholder: 'المدفوع', inputMode: 'decimal' });
   const phoneField = lab('الهاتف', phone);
   const known = () => merchants.find((m) => m.name === name.value.trim().replace(/\s+/g, ' '));
-  const sync = () => { phoneField.hidden = !name.value.trim() || !!known(); };
-  name.oninput = sync;
-  sync();
-  const save = button('حفظ', attempt(error, async () => {
+  const save = button('إنشاء فاتورة', attempt(error, async () => {
     const totalPiastres = money(total), paidPiastres = money(paid);
     validateQuickAccount({ totalPiastres, paidPiastres });
     let merchant = known();
@@ -6289,13 +6379,8 @@ function quickCard(merchants) {
       merchant = { id: uid(), ...validateMerchant({ name: name.value, phone: phone.value }, merchants), createdAt: localToday() };
       await setKV('settings', merchantKey(merchant.id), merchant);
     }
-    const day = localToday();
-    const payments = paidPiastres > 0 ? [newPayment(paidPiastres, day)] : [];
-    const inv = { id: uid(), merchantId: merchant.id, date: day, items: [], totalPiastres, payments, createdAt: nowISO() };
-    await setKV('settings', merchantInvoiceKey(inv.id), inv);
-    toast(`تم تسجيل ${formatEGP(totalPiastres)} على ${merchant.name} ✓`);
-    navigate();
-  }));
+    location.hash = `#/merchants?m=${merchant.id}&new=1`;
+  }), 'btn');
   const form = el('form', { className: 'row', onsubmit: (e) => { e.preventDefault(); save.click(); } },
     lab('التاجر', name), phoneField, lab('المبلغ (جنيه)', total), lab('المدفوع (جنيه)', paid), save);
   const names = el('datalist', { id: 'merchant-names' }, ...merchants.map((m) => el('option', { value: m.name })));
@@ -6537,7 +6622,17 @@ function rememberCollapsed(collapsed) {
   try { localStorage.setItem('elwaziri.sidebarCollapsed', collapsed ? '1' : '0'); } catch { /* التخزين غير متاح: لا يهم */ }
 }
 
+/** إخفاء الشعار إن تعذّر تحميله (بدل معالج مضمّن في الصفحة لا تسمح به سياسة الأمان). */
+function hideBrokenLogo() {
+  const logo = document.querySelector('.brand-logo');
+  if (!logo) return;
+  const hide = () => { logo.style.display = 'none'; };
+  logo.addEventListener('error', hide);
+  if (logo.complete && logo.naturalWidth === 0) hide();
+}
+
 function initChrome() {
+  hideBrokenLogo();
   const body = document.body;
   const saved = (() => { try { return localStorage.getItem('elwaziri.sidebarCollapsed'); } catch { return null; } })();
   const tablet = matchMedia('(min-width:801px) and (max-width:1100px)').matches;
@@ -7351,7 +7446,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = '11a94e8aa8fa';
+const BUILD_ID = '7a33bf45da38';
 
 return {BUILD_ID};
 })();

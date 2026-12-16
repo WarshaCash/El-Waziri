@@ -113,7 +113,7 @@ function finish(key, name, id, docType, paper, elements) {
   elements.forEach((e, i) => { e.z = i + 1; });
   return { id, key, name, docType, builtin: true, rev: BUILTIN_REV, edited: false, v: 1, updatedAt: nowISO(), paper, theme: { ...DEFAULT_THEME }, bg: { has: false, visible: true, opacity: 0.45, printIt: false, x: 0, y: 0, w: paper.w, h: paper.h }, opts: { sizeUnit: 'cm', showEmpty: false }, calib: { dx: 0, dy: 0 }, elements };
 }
-export const builtinTemplates = () => [standard('quote'), standard('sales'), standard('contract'), standard('workorder'), receipt(), standard('delivery'), roll(80), roll(58)];
+const builtinTemplates = () => [standard('quote'), standard('sales'), standard('contract'), standard('workorder'), receipt(), standard('delivery'), roll(80), roll(58)];
 
 /* ---------- تحقق وتطبيع (للاستيراد والترقية) ---------- */
 const num = (v, d, lo = -5000, hi = 5000) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };

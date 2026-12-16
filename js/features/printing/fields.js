@@ -6,7 +6,7 @@ import { amountInWords } from '../../core/words.js';
 
 export const DEFAULT_CLAUSE_TEXT = 'اذا حدث ارتفاع في الاسعار خارج عن ارادتنا من تعويم او حروب او ازمات داخل البلد خلال فتره التعاقد يتم احتساب نسبه الزياده علي العقد وذلك بعد ال50% المقدم واذا تم دفع ال 75% يتحمل المصنع الزيادات.';
 export const TERM_SECTIONS = [['clause', 'شرط الأسعار'], ['payment', 'شروط الدفع'], ['delivery', 'مواعيد التسليم'], ['manufacturing', 'شروط التصنيع'], ['sizeChange', 'تعديل المقاسات'], ['cancel', 'سياسة الإلغاء'], ['notes', 'ملاحظات إضافية']];
-export const DEFAULT_BIZ = { name: 'معرض و ورشة أولاد الحاج حمادة نافع وزيري', phone: '01114010151', whatsapp: '', address: '', manager: 'محمد حمادة نافع', employee: '', footer: '', terms: { payment: '', delivery: '', manufacturing: '', sizeChange: '', cancel: '', notes: '' } };
+const DEFAULT_BIZ = { name: 'معرض و ورشة أولاد الحاج حمادة نافع وزيري', phone: '01114010151', whatsapp: '', address: '', manager: 'محمد حمادة نافع', employee: '', footer: '', terms: { payment: '', delivery: '', manufacturing: '', sizeChange: '', cancel: '', notes: '' } };
 export async function getBiz() { const b = await getKV('settings', 'printBiz', {}); return { ...DEFAULT_BIZ, ...b, terms: { ...DEFAULT_BIZ.terms, ...(b.terms || {}) } }; }
 export const saveBiz = b => setKV('settings', 'printBiz', b);
 

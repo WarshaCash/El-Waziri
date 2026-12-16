@@ -10,7 +10,7 @@ const navGroups = [];
 
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 
-/** تسجيل مسار واحد (يُستعمل داخلياً ويمكن استعماله للاختبارات). */
+/** تسجيل مسار واحد. */
 const route = (path, title, render, navPath = path) => routes.set(path, { title, render, navPath });
 
 /** تسجيل ميزات كاملة: مساراتها وعناصر قائمتها. يُستدعى مرة واحدة عند البدء. */

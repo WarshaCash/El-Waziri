@@ -1,14 +1,7 @@
 // الاتصال بقاعدة IndexedDB وتحويل طلباتها إلى Promise. لا منطق عمل هنا.
 import { DATABASE_NAME, DATABASE_VERSION, migrations } from './schema.js';
 
-let databaseName = DATABASE_NAME;
 let opening = null;
-
-/** يغيّر اسم القاعدة قبل أول فتح (للاختبارات فقط، حتى لا تلمس بيانات المستخدم). */
-export function useDatabase(name) {
-  if (opening) throw new Error('القاعدة مفتوحة بالفعل');
-  databaseName = name;
-}
 
 function upgrade(event, db) {
   for (let version = event.oldVersion + 1; version <= event.newVersion; version++) migrations[version](db);
@@ -17,7 +10,7 @@ function upgrade(event, db) {
 export function openDB() {
   if (opening) return opening;
   const attempt = new Promise((resolve, reject) => {
-    const req = indexedDB.open(databaseName, DATABASE_VERSION);
+    const req = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
     req.onupgradeneeded = (event) => upgrade(event, req.result);
     // التحديث معلّق لأن نافذة أخرى للنظام ما زالت تفتح الإصدار القديم: يكتمل الفتح تلقائياً حين تُغلق
     req.onblocked = () => alert('أغلق بقية نوافذ النظام المفتوحة في المتصفح ليكتمل تحديث قاعدة البيانات.');

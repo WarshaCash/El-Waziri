@@ -1,14 +1,14 @@
 import { el } from '../../core/dom.js';
-export const PAGE_W = 210, PAGE_H = 297, MIN = 40;
+const PAGE_W = 210, PAGE_H = 297, MIN = 40;
 /** الحفظ الداخلي بالمليمتر (أعداد صحيحة) والعرض بالسنتيمتر: 21 × 29.7 سم */
 export const cm = mm => Number((mm / 10).toFixed(1));
 export const toMm = v => Math.round(Number(v) * 10);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-export const boxFromMargins = m => ({ x: m.left, y: m.top, w: PAGE_W - m.left - m.right, h: PAGE_H - m.top - m.bottom });
-export const marginsOf = b => ({ top: b.y, bottom: PAGE_H - b.y - b.h, left: b.x, right: PAGE_W - b.x - b.w });
-export function fitBox(b) { const w = clamp(b.w, MIN, PAGE_W), h = clamp(b.h, MIN, PAGE_H); return { x: clamp(b.x, 0, PAGE_W - w), y: clamp(b.y, 0, PAGE_H - h), w, h }; }
+const boxFromMargins = m => ({ x: m.left, y: m.top, w: PAGE_W - m.left - m.right, h: PAGE_H - m.top - m.bottom });
+const marginsOf = b => ({ top: b.y, bottom: PAGE_H - b.y - b.h, left: b.x, right: PAGE_W - b.x - b.w });
+function fitBox(b) { const w = clamp(b.w, MIN, PAGE_W), h = clamp(b.h, MIN, PAGE_H); return { x: clamp(b.x, 0, PAGE_W - w), y: clamp(b.y, 0, PAGE_H - h), w, h }; }
 /** نقية: تحريك أو تغيير حجم مربع القص بالمليمتر مع بقائه داخل الورقة وبحد أدنى للحجم. mode: move | n s e w ne nw se sw */
-export function resizeBox(s, mode, dx, dy) {
+function resizeBox(s, mode, dx, dy) {
   if (mode === 'move') return { x: clamp(s.x + dx, 0, PAGE_W - s.w), y: clamp(s.y + dy, 0, PAGE_H - s.h), w: s.w, h: s.h };
   let x1 = s.x, y1 = s.y, x2 = s.x + s.w, y2 = s.y + s.h;
   if (mode.includes('w')) x1 = clamp(s.x + dx, 0, x2 - MIN);

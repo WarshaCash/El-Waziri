@@ -1,7 +1,7 @@
 import { freeSize, rawNumber } from '../validation.js';
 
 /** وحدات المقاس الحر: سنتيمتر (الافتراضي) أو متر (مثل الركنية: 1.50 = متر ونصف). */
-export const SIZE_UNITS = {
+const SIZE_UNITS = {
   cm: { word: 'سم', field: 'sizeCm' },
   m: { word: 'متر', field: 'sizeM' },
 };

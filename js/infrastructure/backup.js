@@ -45,7 +45,7 @@ const csvCell = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${
 const egp = p => (p / 100).toFixed(2);
 const json = o => JSON.stringify(o, null, 2);
 /** دالة نقية: تبني قائمة ملفات {path,text} لكل عميل (بياناته، كشف حسابه CSV، كل فاتورة بدفعاتها ولقطات طباعتها، الدفعات غير المخصصة، سجل التدقيق). */
-export function buildCustomerFiles(st) {
+function buildCustomerFiles(st) {
   const by = (a, k) => { const m = {}; a.forEach(x => (m[x[k]] ??= []).push(x)); return m; };
   const invByC = by(st.invoices, 'customerId'), payByC = by(st.payments, 'customerId'), itemsByInv = by(st.invoiceItems, 'invoiceId'), payByInv = by(st.payments.filter(p => p.invoiceId), 'invoiceId'), snapByInv = by(st.printSnapshots, 'invoiceId');
   const used = new Set(), out = [{ path: 'اقرأني.txt', text: 'مجلد العملاء: لكل عميل مجلد فيه بياناته وكشف حسابه (CSV يفتح في Excel) وفواتيره كاملة بدفعاتها ولقطات طباعتها.\nالاستعادة داخل النظام تتم من ملف النسخة الكاملة في مجلد «النسخ الكاملة» فقط.\n' }];
