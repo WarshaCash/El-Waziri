@@ -4051,6 +4051,18 @@ function invoiceMessage({ customer, invoice, totals, business }) {
   return lines.join('\n');
 }
 
+/** الفاتورة كاملة كنص (للإرسال المباشر عبر رابط واتساب عندما لا تدعم المنصة مشاركة الملفات). */
+function invoiceFullText({ customer, invoice, items, totals, business }) {
+  const rows = (items || []).map((i, n) => {
+    const lines = i.lines && i.lines.length ? i.lines.map(l => [l.text, l.size].filter(x => x && x !== '—').join(' ')).join('، ') : [i.description, i.sizeText].filter(Boolean).join(' ');
+    const price = i.unitPricePiastres > 0 ? ` = ${formatEGP(i.qty * i.unitPricePiastres)}` : '';
+    return `${n + 1}) ${lines} × ${i.qty}${price}`;
+  });
+  return [`*${business || 'فاتورة'}*`, `العميل: ${customer?.name || ''}`.trim(), `التاريخ: ${formatDate(invoice.invoiceDate)}`, '', ...rows, '',
+    `الإجمالي: ${formatEGP(totals.net)}`, `المدفوع: ${formatEGP(totals.paid)}`,
+    totals.remaining > 0 ? `المتبقي: ${formatEGP(totals.remaining)}` : 'الفاتورة مسددة بالكامل ✅'].join('\n');
+}
+
 const canShareFile = (file) => typeof navigator.canShare === 'function' && typeof navigator.share === 'function'
   && navigator.canShare({ files: [file] });
 
@@ -4061,7 +4073,7 @@ async function prepareInvoicePdf(data, clause) {
   const business = businessNameFrom(await getKV('settings', 'printBiz', null));
   const bytes = await invoicePdfBytes(data, clause);
   const name = `فاتورة ${safeName(customer?.name || 'عميل')}.pdf`;
-  return { bytes, name, text: invoiceMessage({ customer, invoice, totals, business }) };
+  return { bytes, name, text: invoiceMessage({ customer, invoice, totals, business }), full: invoiceFullText({ customer, invoice, items: data.items, totals, business }) };
 }
 
 /**
@@ -4082,15 +4094,14 @@ async function shareInvoicePdf(data, clause, ready = null) {
       return { how: 'shared' };
     } catch (error) {
       if (error?.name === 'AbortError') return { how: 'cancelled' };
-      if (error?.name === 'NotAllowedError') return { how: 'needs-tap', ready: prepared };
       // أي خطأ آخر من نافذة المشاركة: نكمل بالطريقة البديلة بدل أن يضيع الملف
     }
   }
   await savePdfBytes(bytes, name, customer, null);
-  return { how: 'download', name, link: whatsappLink(whatsappNumber(customer?.phone), text) };
+  return { how: 'download', name, link: whatsappLink(whatsappNumber(customer?.phone), prepared.full || text) };
 }
 
-return {whatsappNumber, whatsappLink, invoiceMessage, prepareInvoicePdf, shareInvoicePdf};
+return {whatsappNumber, whatsappLink, invoiceMessage, invoiceFullText, prepareInvoicePdf, shareInvoicePdf};
 })();
 __m["features/invoices/invoiceView"] = (() => {
 // شاشة عرض فاتورة واحدة (الدفعات والطباعة).
@@ -4155,12 +4166,11 @@ async function renderInvoice(v, params) {
     try {
       // استدعاء متزامن: لا await قبل navigator.share عندما يكون الملف جاهزاً
       const r = await shareInvoicePdf(current, cl, waReady);
-      if (r.how === 'needs-tap') { waReady = r.ready; toast('الملف جاهز — اضغط الزر مرة أخرى لإرساله'); }
       if (r.how === 'download') {
         waStatus.append(el('b', {}, 'تم تنزيل الملف: ', el('bdi', { textContent: r.name })),
-          el('span', { textContent: 'أرفق الملف في محادثة واتساب من زر 📎.' }),
+          el('span', { textContent: 'نص الفاتورة جاهز في واتساب، ويمكنك إرفاق الملف من زر 📎.' }),
           el('a', { className: 'btn wa', href: r.link, target: '_blank', rel: 'noopener', textContent: 'فتح واتساب' }));
-        if (isMobile) setTimeout(() => { location.href = r.link; }, 700); // الهاتف: ننتقل إلى تطبيق واتساب تلقائياً
+        if (isMobile) setTimeout(() => { location.href = r.link; }, 300); // الهاتف: ننتقل إلى تطبيق واتساب تلقائياً
       }
     } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waBusy(false); }
   };
@@ -7981,7 +7991,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = 'ed245af2caed';
+const BUILD_ID = '3e0a3f1137e9';
 
 return {BUILD_ID};
 })();

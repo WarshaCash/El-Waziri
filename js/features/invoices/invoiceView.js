@@ -60,12 +60,11 @@ export async function renderInvoice(v, params) {
     try {
       // استدعاء متزامن: لا await قبل navigator.share عندما يكون الملف جاهزاً
       const r = await shareInvoicePdf(current, cl, waReady);
-      if (r.how === 'needs-tap') { waReady = r.ready; toast('الملف جاهز — اضغط الزر مرة أخرى لإرساله'); }
       if (r.how === 'download') {
         waStatus.append(el('b', {}, 'تم تنزيل الملف: ', el('bdi', { textContent: r.name })),
-          el('span', { textContent: 'أرفق الملف في محادثة واتساب من زر 📎.' }),
+          el('span', { textContent: 'نص الفاتورة جاهز في واتساب، ويمكنك إرفاق الملف من زر 📎.' }),
           el('a', { className: 'btn wa', href: r.link, target: '_blank', rel: 'noopener', textContent: 'فتح واتساب' }));
-        if (isMobile) setTimeout(() => { location.href = r.link; }, 700); // الهاتف: ننتقل إلى تطبيق واتساب تلقائياً
+        if (isMobile) setTimeout(() => { location.href = r.link; }, 300); // الهاتف: ننتقل إلى تطبيق واتساب تلقائياً
       }
     } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waBusy(false); }
   };

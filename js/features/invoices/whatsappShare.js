@@ -33,6 +33,18 @@ export function invoiceMessage({ customer, invoice, totals, business }) {
   return lines.join('\n');
 }
 
+/** الفاتورة كاملة كنص (للإرسال المباشر عبر رابط واتساب عندما لا تدعم المنصة مشاركة الملفات). */
+export function invoiceFullText({ customer, invoice, items, totals, business }) {
+  const rows = (items || []).map((i, n) => {
+    const lines = i.lines && i.lines.length ? i.lines.map(l => [l.text, l.size].filter(x => x && x !== '—').join(' ')).join('، ') : [i.description, i.sizeText].filter(Boolean).join(' ');
+    const price = i.unitPricePiastres > 0 ? ` = ${formatEGP(i.qty * i.unitPricePiastres)}` : '';
+    return `${n + 1}) ${lines} × ${i.qty}${price}`;
+  });
+  return [`*${business || 'فاتورة'}*`, `العميل: ${customer?.name || ''}`.trim(), `التاريخ: ${formatDate(invoice.invoiceDate)}`, '', ...rows, '',
+    `الإجمالي: ${formatEGP(totals.net)}`, `المدفوع: ${formatEGP(totals.paid)}`,
+    totals.remaining > 0 ? `المتبقي: ${formatEGP(totals.remaining)}` : 'الفاتورة مسددة بالكامل ✅'].join('\n');
+}
+
 const canShareFile = (file) => typeof navigator.canShare === 'function' && typeof navigator.share === 'function'
   && navigator.canShare({ files: [file] });
 
@@ -43,7 +55,7 @@ export async function prepareInvoicePdf(data, clause) {
   const business = businessNameFrom(await getKV('settings', 'printBiz', null));
   const bytes = await invoicePdfBytes(data, clause);
   const name = `فاتورة ${safeName(customer?.name || 'عميل')}.pdf`;
-  return { bytes, name, text: invoiceMessage({ customer, invoice, totals, business }) };
+  return { bytes, name, text: invoiceMessage({ customer, invoice, totals, business }), full: invoiceFullText({ customer, invoice, items: data.items, totals, business }) };
 }
 
 /**
@@ -64,10 +76,9 @@ export async function shareInvoicePdf(data, clause, ready = null) {
       return { how: 'shared' };
     } catch (error) {
       if (error?.name === 'AbortError') return { how: 'cancelled' };
-      if (error?.name === 'NotAllowedError') return { how: 'needs-tap', ready: prepared };
       // أي خطأ آخر من نافذة المشاركة: نكمل بالطريقة البديلة بدل أن يضيع الملف
     }
   }
   await savePdfBytes(bytes, name, customer, null);
-  return { how: 'download', name, link: whatsappLink(whatsappNumber(customer?.phone), text) };
+  return { how: 'download', name, link: whatsappLink(whatsappNumber(customer?.phone), prepared.full || text) };
 }
