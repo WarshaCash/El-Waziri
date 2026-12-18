@@ -1,7 +1,6 @@
 // شاشة الإعدادات: قائمة أقسام مستقلة. لإضافة قسم جديد اكتب ملفاً في sections/ وأضفه إلى SECTIONS.
 import { el } from '../../core/dom.js';
 import { createBackupSession, createNotice } from './backupSession.js';
-import { printLinksSection } from './sections/printLinksSection.js';
 import { backupSection } from './sections/backupSection.js';
 import { folderBackupSection } from './sections/folderBackupSection.js';
 import { printLayoutSection } from './sections/printLayoutSection.js';
@@ -12,7 +11,7 @@ import { storageSection } from './sections/storageSection.js';
 
 /** كل قسم دالة (ctx) ← عقدة أو مصفوفة عقد، بالترتيب الظاهر في الشاشة. ctx = { notice, session }. */
 const SECTIONS = [
-  printLinksSection, backupSection, folderBackupSection, printLayoutSection,
+  backupSection, folderBackupSection, printLayoutSection,
   sheetDesignSection, printOptionsSection, priceClauseSection, storageSection,
 ];
 

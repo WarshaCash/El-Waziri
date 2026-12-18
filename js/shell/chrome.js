@@ -69,6 +69,5 @@ export function initChrome() {
   };
   document.getElementById('shade').onclick = () => body.classList.remove('open');
   document.getElementById('gsearch').onclick = () => openPalette();
-  document.getElementById('qcollect').onclick = () => openPalette('collect');
   initShortcuts();
 }

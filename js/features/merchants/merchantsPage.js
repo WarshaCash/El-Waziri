@@ -10,7 +10,8 @@ import {
 import { toLatinDigits } from '../../core/validators.js';
 import { lab } from '../../ui/controls.js';
 import { toast, toastUndo } from '../../ui/ui.js';
-import { focusIn, mountFab } from '../../ui/fab.js';
+import { mountFab } from '../../ui/fab.js';
+import { emptyState } from '../../ui/emptyState.js';
 import { navigate } from '../../shell/router.js';
 import { createItemBuilder } from '../invoices/editor/itemBuilder.js';
 import { itemsTable } from '../invoices/editor/itemsTable.js';
@@ -156,7 +157,7 @@ function merchantFile(merchant, invoices, merchants) {
     return [formatDate(inv.date), inv.items.length, formatEGP(t.total), formatEGP(t.paid), formatEGP(t.remaining),
       link(`#/merchants?m=${merchant.id}&i=${inv.id}`, 'فتح')];
   });
-  const empty = el('div', { className: 'empty', textContent: 'لا توجد فواتير لهذا التاجر.' });
+  const empty = emptyState({ title: 'لا توجد فواتير لهذا التاجر', text: 'سجّل أول فاتورة من هذا التاجر ليظهر حسابه هنا.', action: 'فاتورة جديدة', href: `#/merchants?m=${merchant.id}&new=1` });
   return [
     el('div', { className: 'card inv-bar' },
       el('div', { className: 'inv-info' }, el('h2', { className: 'pname', textContent: merchant.name }),
@@ -283,7 +284,6 @@ export async function renderMerchants(view, params) {
     const draft = pendingMerchant(params, merchants);
     if (draft) return view.append(...(await newInvoice(draft, true)));
     view.append(...merchantsList({ merchants, invoices }));
-    mountFab(view).set('تاجر جديد', () => focusIn(view, 'input[list="merchant-names"]'));
     return undefined;
   }
   const inv = invoices.find((i) => i.id === params.get('i') && i.merchantId === merchant.id);

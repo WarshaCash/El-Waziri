@@ -31,8 +31,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  .search-btn{display:grid;place-items:center;width:42px;height:42px;padding:0;border:1px solid rgba(255,255,255,.25);border-radius:50%;background:rgba(255,255,255,.12);color:var(--gold-2)}
  .search-btn:hover{background:rgba(255,255,255,.2)}
  .top-actions{margin:0}
- #qcollect,#qnew{display:none}
- .sync-chip{padding:0;width:12px;height:12px;overflow:hidden;font-size:0;border:0;background:#8A6D1C;box-shadow:0 0 0 3px rgba(255,255,255,.25)}
+  .sync-chip{padding:0;width:12px;height:12px;overflow:hidden;font-size:0;border:0;background:#8A6D1C;box-shadow:0 0 0 3px rgba(255,255,255,.25)}
  .sync-chip[data-status=online]{background:#2FBF71}
  .sync-chip[data-status=error]{background:#E5534B}
 
@@ -193,4 +192,11 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  .inv-actions{gap:6px}
  .inv-actions .btn.prime{font-size:.95rem;padding:6px 6px}
  .more-btn{padding:6px 10px;font-size:.88rem}
+}
+
+/* ===== v31: الرئيسية على الهاتف ===== */
+@media screen and (max-width:800px){
+ .kpi.hero{grid-column:1/-1}
+ .kpi.hero b{font-size:1.9rem}
+ .kpis>.kpi:last-child{grid-column:1/-1}
 }

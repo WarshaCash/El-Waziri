@@ -2,12 +2,11 @@
 import { financeFeature } from '../features/finance/feature.js';
 import { customersFeature } from '../features/customers/feature.js';
 import { invoicesFeature } from '../features/invoices/feature.js';
-import { catalogFeature } from '../features/catalog/feature.js';
 import { printingFeature } from '../features/printing/feature.js';
 import { settingsFeature } from '../features/settings/feature.js';
 import { expensesFeature } from '../features/expenses/feature.js';
 import { merchantsFeature } from '../features/merchants/feature.js';
 
 export const FEATURES = [
-  financeFeature, invoicesFeature, customersFeature, merchantsFeature, expensesFeature, catalogFeature, printingFeature, settingsFeature,
+  financeFeature, invoicesFeature, customersFeature, merchantsFeature, expensesFeature, printingFeature, settingsFeature,
 ];

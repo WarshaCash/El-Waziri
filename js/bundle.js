@@ -132,6 +132,8 @@ const moneyInputText = p => (p / 100).toLocaleString('en-US', { maximumFractionD
 const formatEGP = p => { const a = Math.abs(p), fr = a % 100; return (p < 0 ? '−' : '') + Math.floor(a / 100).toLocaleString('en-US') + (fr ? '.' + String(fr).padStart(2, '0') : '') + ' ج.م'; };
 /** 2026-11-14 → 14 / 11 / 2026 */
 const formatDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]} / ${m[2]} / ${m[1]}` : (iso || '—'); };
+/** 2026-11-14 → 14/11/2026 (مدمج بلا مسافات: لا ينكسر على سطرين في الشاشات الضيقة) */
+const formatDateShort = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || '—'); };
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 const nowISO = () => new Date().toISOString();
 /** تاريخ اليوم بالتوقيت المحلي YYYY-MM-DD (toISOString يعطي توقيت UTC فيتأخر يوماً بعد منتصف الليل في مصر). */
@@ -140,7 +142,7 @@ const localToday = () => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
 
-return {parsePiastres, moneyInputText, formatEGP, formatDate, uid, nowISO, localToday};
+return {parsePiastres, moneyInputText, formatEGP, formatDate, formatDateShort, uid, nowISO, localToday};
 })();
 __m["infrastructure/db/schema"] = (() => {
 // مخطط قاعدة البيانات: أسماء المخازن وفهارسها والترحيلات المرقمة. لا يعرف شيئاً عن الاتصال.
@@ -817,6 +819,8 @@ async function renderCurrent() {
   document.getElementById('title').textContent = found.title;
   const view = document.getElementById('view');
   view.replaceChildren();
+  view.classList.add('loading');
+  view.setAttribute('aria-busy', 'true');
   try {
     await found.render(view, new URLSearchParams(query || ''));
   } catch (error) {
@@ -824,6 +828,9 @@ async function renderCurrent() {
     p.className = 'err';
     p.textContent = error.message;
     view.append(p);
+  } finally {
+    view.classList.remove('loading');
+    view.removeAttribute('aria-busy');
   }
   document.body.classList.remove('open');
 }
@@ -864,7 +871,7 @@ const isSettled = (d, c) => { const { inv, balance } = custData(d, c); return in
 const balText = b => b > 0 ? `مستحق ${formatEGP(b)}` : b < 0 ? `رصيد دائن ${formatEGP(-b)}` : 'لا مستحقات';
 const today = () => new Date().toISOString().slice(0, 10);
 const lab = (t, i) => el('label', { className: 'f' }, t + ' ', i);
-const PAGES = [['إنشاء فاتورة جديدة', '/invoices/new'], ['فاتورة استثنائية', '/invoices/exceptional'], ['جميع الفواتير', '/invoices'], ['العملاء', '/customers'], ['الأرشيف', '/archive'], ['الحسابات', '/accounts'], ['الخزينة والمصروفات', '/treasury'], ['التقارير', '/reports'], ['الأقسام والاستايلات', '/catalog'], ['الإعدادات والنسخ الاحتياطي', '/settings']];
+const PAGES = [['إنشاء فاتورة جديدة', '/invoices/new'], ['فاتورة استثنائية', '/invoices/exceptional'], ['جميع الفواتير', '/invoices'], ['العملاء', '/customers'], ['الأرشيف', '/archive'], ['الحسابات', '/accounts'], ['الخزينة والمصروفات', '/treasury'], ['التقارير', '/reports'], ['الإعدادات والنسخ الاحتياطي', '/settings']];
 
 /** بحث سريع: عميل بالاسم/الهاتف أو شاشة. mode=collect يجعل Enter يفتح التحصيل مباشرة. */
 async function openPalette(mode = 'search') {
@@ -1269,36 +1276,44 @@ async function openDeleteInvoice(inv, customerName, t, onDone) {
 
 return {openDeleteInvoice};
 })();
-__m["ui/fab"] = (() => {
-// زر إضافة عائم أسفل الشاشة (يصل إليه الإبهام). watch = عنصر: يظهر الزر فقط ما دام هذا العنصر ظاهراً في الشاشة.
+__m["ui/fold"] = (() => {
+// طي/فرد البطاقات: العنوان زر يطوي المحتوى، ويُعرض ملخص قصير بجانب العنوان وهي مطويّة. الحالة تُحفظ على هذا الجهاز لكل بطاقة.
 const {el} = __m["core/dom"];
+const {icon} = __m["ui/ui"];
 
-function mountFab(host, { watch = null } = {}) {
-  const txt = el('span', { className: 'fab-txt' });
-  const btn = el('button', { className: 'fab no-print', type: 'button' }, el('span', { className: 'fab-plus', textContent: '＋' }), txt);
-  host.append(btn);
-  let io = null;
-  if (watch && 'IntersectionObserver' in window) {
-    btn.hidden = true;
-    io = new IntersectionObserver(([e]) => { btn.hidden = !e.isIntersecting; });
-    io.observe(watch);
-  }
-  return {
-    btn,
-    set(label, onclick) { txt.textContent = label; btn.setAttribute('aria-label', label); btn.onclick = onclick; },
-    remove() { io?.disconnect(); btn.remove(); },
+const PREFIX = 'elwaziri.fold.';
+const CHEVRON = 'M6 9l6 6 6-6';
+
+/** عنوان بطاقة قابل للطي (h3 بدور زر) فيه مكان للملخص وسهم. */
+function foldHead(title) {
+  const head = el('h3', { className: 'fold-h', tabIndex: 0 },
+    el('span', { className: 'fold-title', textContent: title }), el('small', { className: 'fold-sum' }), icon(CHEVRON));
+  head.setAttribute('role', 'button');
+  return head;
+}
+
+/** يربط العنوان بالبطاقة ويستعيد الحالة المحفوظة. يعيد { setSummary(text) }. */
+function bindFold(card, head, key) {
+  let folded = false;
+  try { folded = localStorage.getItem(PREFIX + key) === '1'; } catch { /* التخزين غير متاح: تبدأ مفرودة */ }
+  card.classList.add('fold');
+  const paint = () => {
+    card.classList.toggle('folded', folded);
+    head.setAttribute('aria-expanded', String(!folded));
+    head.title = folded ? 'فرد' : 'طي';
   };
+  const toggle = () => {
+    folded = !folded;
+    try { localStorage.setItem(PREFIX + key, folded ? '1' : '0'); } catch { /* لا يهم */ }
+    paint();
+  };
+  head.onclick = toggle;
+  head.onkeydown = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); } };
+  paint();
+  return { setSummary: (text) => { head.querySelector('.fold-sum').textContent = text || ''; } };
 }
 
-/** ينقل الشاشة إلى حقل داخل root ويفعّل الكتابة فيه. */
-function focusIn(root, selector) {
-  const target = root.querySelector(selector);
-  if (!target) return;
-  target.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  setTimeout(() => target.focus({ preventScroll: true }), 280);
-}
-
-return {mountFab, focusIn};
+return {foldHead, bindFold};
 })();
 __m["features/expenses/carpentersPanel"] = (() => {
 // حسابات النجارين: قائمة بكل النجارين مع تسديد سريع من السطر نفسه، وفتح الحساب الكامل عند الحاجة.
@@ -1313,10 +1328,9 @@ const {CARPENTER_PARTS_KEY, CARPENTER_PIECES, carpenterAccount, carpenterKey, ca
   lastPartRate, partsFor, validateCarpenterName, validateWorkLines, workTitle, workTotal,} = __m["domain/carpenters"];
 const {toast, toastUndo} = __m["ui/ui"];
 const {navigate} = __m["shell/router"];
-const {focusIn, mountFab} = __m["ui/fab"];
+const {foldHead, bindFold} = __m["ui/fold"];
 
 let selectedId = null; // النجار المفتوح حسابه (null = القائمة)
-let fab = null; // الزر العائم: يظهر ما دامت بطاقة النجارين في الشاشة، ويتبدّل بين «نجار جديد» و«تسديد»
 const memory = { piece: '', drafts: {} }; // آخر عفش اختير + ما كُتب في السطور ولم يُسجَّل بعد (يبقى بعد تحديث البطاقة)
 
 const piastres = (input) => { try { return parsePiastres(input.value); } catch { return 0; } };
@@ -1382,7 +1396,7 @@ function listView(root, carpenters, expenses, run) {
     toast(`تمت إضافة النجار ${carpenter.name} ✓`);
   });
   const add = el('form', { className: 'cp-add', onsubmit: (e) => { e.preventDefault(); addCarpenter(); } },
-    nameInput, el('button', { className: 'btn light', textContent: '＋ نجار' }));
+    nameInput, el('button', { className: 'btn', textContent: '＋ نجار' }));
   const date = field('cp-d', { type: 'date', value: localToday(), title: 'تاريخ الدفعة' });
   const dateBox = el('div', { className: 'cp-date' }, el('span', { textContent: 'تاريخ الدفعة:' }), date);
   const head = el('div', { className: 'cp-tabs' }, dateBox, add);
@@ -1588,21 +1602,43 @@ async function draw(root, jump = false) {
     try { await task(...args); await after(); } catch (e) { error.textContent = e.message; }
   };
   const body = open ? accountView(root, open, expenses, customParts, run) : listView(root, carpenters, expenses, run);
-  root.replaceChildren(el('h3', { textContent: 'حسابات النجارين' }), error, ...body);
+  const foldKey = root.dataset.fold; // في الرئيسية فقط: البطاقة قابلة للطي
+  const head = foldKey ? foldHead('حسابات النجارين') : el('h3', { textContent: 'حسابات النجارين' });
+  root.replaceChildren(head, error, ...body);
+  if (foldKey) {
+    const due = carpenters.reduce((sum, c) => sum + carpenterAccount(c, expenses).remaining, 0);
+    bindFold(root, head, foldKey).setSummary(carpenters.length ? `${carpenters.length} نجار · مستحق ${money(due)}` : 'لا يوجد نجارون');
+  }
   if (jump) root.scrollIntoView({ block: 'start' });
-  const view = document.getElementById('view');
-  if ((!fab || !fab.btn.isConnected) && view) fab = mountFab(view, { watch: root });
-  fab?.set(open ? 'تسديد' : 'نجار جديد', () => focusIn(root, open ? '.cp-row:not(.cp-form) .cp-m' : '.cp-add .cp-name'));
 }
 
 /** بطاقة حسابات النجارين (تُحدّث نفسها دون إعادة تحميل الصفحة). */
-async function carpentersPanel() {
+async function carpentersPanel({ foldKey = '' } = {}) {
   const root = el('div', { className: 'card no-print cp' });
+  if (foldKey) root.dataset.fold = foldKey;
   await draw(root);
   return root;
 }
 
 return {carpentersPanel};
+})();
+__m["ui/emptyState"] = (() => {
+// حالة فارغة مفيدة: أيقونة وعنوان وجملة وزر يقود للخطوة التالية (بدل جملة «لا توجد بيانات» وحدها).
+const {el} = __m["core/dom"];
+const {icon} = __m["ui/ui"];
+
+const INBOX = 'M3 13l3-8h12l3 8M3 13v6h18v-6M3 13h5l1 3h6l1-3h5';
+
+function emptyState({ title, text = '', action = '', href = '', onAction = null }) {
+  const root = el('div', { className: 'empty-state' }, icon(INBOX), el('b', { textContent: title }));
+  if (text) root.append(el('p', { textContent: text }));
+  if (action) root.append(href
+    ? el('a', { className: 'btn', href, textContent: action })
+    : el('button', { className: 'btn', type: 'button', textContent: action, onclick: onAction }));
+  return root;
+}
+
+return {emptyState};
 })();
 __m["features/finance/desk"] = (() => {
 const {el} = __m["core/dom"];
@@ -1612,16 +1648,36 @@ const {openDeleteInvoice} = __m["features/invoices/invoiceDelete"];
 const {navigate} = __m["shell/router"];
 const {carpentersPanel} = __m["features/expenses/carpentersPanel"];
 const {invoiceTotals} = __m["domain/accounting"];
-const {formatEGP, formatDate} = __m["core/formatters"];
+const {formatEGP, formatDate, formatDateShort} = __m["core/formatters"];
+const {foldHead, bindFold} = __m["ui/fold"];
+const {emptyState} = __m["ui/emptyState"];
 
-const tbl = (heads, rows, empty) => rows.length ? el('table', {}, el('thead', {}, el('tr', {}, ...heads.map(h => el('th', { textContent: h })))), el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(c => c instanceof Node ? el('td', {}, c) : el('td', { textContent: String(c) })))))) : el('div', { className: 'empty', textContent: empty });
-const kpi = (t, n) => el('div', { className: 'card kpi' }, el('span', { textContent: t }), el('b', { textContent: n }));
+/** جدول بسيط. opts: mini = شكل مدمج (بطاقة صغيرة على الهاتف)، cls = صنف لكل عمود، hrefs = رابط يفتحه الضغط على الصف. empty نص أو عقدة (حالة فارغة). */
+const tbl = (heads, rows, empty, opts = {}) => {
+  if (!rows.length) return empty instanceof Node ? empty : el('div', { className: 'empty', textContent: empty });
+  const { mini = false, cls = [], hrefs = [] } = opts;
+  const cell = (c, i) => { const td = c instanceof Node ? el('td', {}, c) : el('td', { textContent: String(c) }); if (cls[i]) td.className = cls[i]; return td; };
+  const body = rows.map((r, n) => {
+    const tr = el('tr', {}, ...r.map(cell));
+    if (hrefs[n]) { tr.className = 'row-link'; tr.onclick = (e) => { if (!e.target.closest('a,button')) location.hash = hrefs[n]; }; }
+    return tr;
+  });
+  return el('table', mini ? { className: 'tbl-mini no-rt' } : {}, el('thead', {}, el('tr', {}, ...heads.map(h => el('th', { textContent: h })))), el('tbody', {}, ...body));
+};
+const kpi = (t, n, cls = '') => el('div', { className: ('card kpi ' + cls).trim() }, el('span', { textContent: t }), el('b', { textContent: n }));
 const link = (href, t, cls = '') => el('a', { className: cls, href, textContent: t });
 const btn = (t, f, cls = 'btn sm') => el('button', { className: cls, type: 'button', textContent: t, onclick: f });
 const hero = mode => el('button', { className: 'hero-search', type: 'button', onclick: () => openPalette(mode) }, icon('M21 21l-4.3-4.3M10.5 18a7.5 7.5 0 110-15 7.5 7.5 0 010 15z'), el('span', { textContent: 'ابحث عن عميل بالاسم أو رقم الهاتف…' }));
+/** بطاقة قابلة للطي في الرئيسية: summary يظهر بجانب العنوان وهي مطويّة. */
+function foldCard(title, key, summary, ...content) {
+  const head = foldHead(title);
+  const card = el('div', { className: 'card' }, head, ...content);
+  bindFold(card, head, key).setSummary(summary);
+  return card;
+}
 const chipFor = rem => el('span', { className: 'chip ' + (rem > 0 ? 'due' : 'ok'), textContent: rem > 0 ? `متبقي ${formatEGP(rem)}` : 'مسددة' });
 
-/** أيقونات بلاطات الرئيسية. فاتورة جديدة وتحصيل دفعة مكرران في الشريط العلوي، فيُخفيان على الحاسوب (dup) ويبقيان على الجوال. */
+/** أيقونات بلاطات الرئيسية (فاتورة جديدة، تحصيل دفعة، العملاء، المصروفات، الخزينة) تظهر كلها على الحاسوب والجوال. */
 const TILE_ICONS = {
   invoice: 'M6 3h9l4 4v14H6zM14 3v5h5M12 11v6M9 14h6',
   collect: 'M3 7h18v10H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM6 10v4M18 10v4',
@@ -1633,16 +1689,20 @@ const TILE_ICONS = {
 async function renderDashboard(v) {
   const d = await loadAll(), rows = d.c.map(c => ({ c, ...custData(d, c) })), due = rows.filter(r => r.balance > 0).sort((a, b) => b.balance - a.balance);
   const paidTotal = d.p.filter(p => p.status === 'active').reduce((s, p) => s + p.amountPiastres, 0);
-  const day = new Date().toISOString().slice(0, 10), todayTotal = d.p.filter(p => p.status === 'active' && p.paidAt === day).reduce((s, p) => s + p.amountPiastres, 0);
-  const tile = (t, href, f, path, dup = false) => el('a', { className: 'tile' + (dup ? ' dup' : ''), href: href || '#', onclick: f ? e => { e.preventDefault(); f(); } : null }, icon(path), el('b', { textContent: t }));
+    const tile = (t, href, f, path, act = false) => el('a', { className: 'tile' + (act ? ' act' : ''), href: href || '#', onclick: f ? e => { e.preventDefault(); f(); } : null }, icon(path), el('b', { textContent: t }));
   const cname = Object.fromEntries(d.c.map(c => [c.id, c.name])), latest = [...d.i].sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || b.createdAt.localeCompare(a.createdAt)).slice(0, 6);
+  const dueTotal = due.reduce((s, r) => s + r.balance, 0), topDue = due.slice(0, 6);
+  const debtsSummary = due.length ? `${due.length} عميل · ${formatEGP(dueTotal)}` : 'لا توجد مديونيات';
+  const latestSummary = latest.length ? `${d.i.length} فاتورة · آخرها ${formatEGP(latest[0].netContractPiastres)}` : 'لا توجد فواتير';
+  const noInvoices = emptyState({ title: 'لا توجد فواتير بعد', text: 'ابدأ بإنشاء أول فاتورة لعميلك.', action: 'أنشئ أول فاتورة', href: '#/invoices/new' });
+  const noDebts = d.c.length ? 'لا توجد مديونيات — كل العملاء مسدَّدون.' : emptyState({ title: 'لا يوجد عملاء بعد', text: 'أضف عميلك الأول لتسجّل فواتيره ودفعاته.', action: 'أضف أول عميل', href: '#/customers' });
   v.append(
     el('div', { className: 'tiles' }, tile('فاتورة جديدة', '#/invoices/new', null, TILE_ICONS.invoice, true), tile('تحصيل دفعة', null, () => openPalette('collect'), TILE_ICONS.collect, true), tile('العملاء', '#/customers', null, TILE_ICONS.customers), tile('المصروفات', '#/expenses', null, TILE_ICONS.expenses), tile('الخزينة', '#/treasury', null, TILE_ICONS.treasury)),
-    el('div', { className: 'grid' }, kpi('إجمالي المستحق على العملاء', formatEGP(due.reduce((s, r) => s + r.balance, 0))), kpi('إجمالي المدفوع من العملاء', formatEGP(paidTotal)), kpi('تحصيل اليوم', formatEGP(todayTotal)), kpi('العملاء', String(d.c.length)), kpi('الفواتير', String(d.i.length))),
+    el('div', { className: 'grid kpis' }, kpi('إجمالي المستحق على العملاء', formatEGP(dueTotal), 'hero'), kpi('إجمالي المدفوع من العملاء', formatEGP(paidTotal)), kpi('العملاء', String(d.c.length)), kpi('الفواتير', String(d.i.length))),
     el('div', { className: 'cols2 with-cp' },
-      el('div', { className: 'card' }, el('h3', { textContent: 'أعلى المديونيات' }), tbl(['العميل', 'المستحق', ''], due.slice(0, 6).map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id))]), 'لا توجد مديونيات.')),
-      el('div', { className: 'card' }, el('h3', { textContent: 'آخر الفواتير' }), tbl(['التاريخ', 'العميل', 'الإجمالي', ''], latest.map(i => [formatDate(i.invoiceDate), cname[i.customerId] || '—', formatEGP(i.netContractPiastres), link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm')]), 'لا توجد فواتير بعد.')),
-      await carpentersPanel()));
+      foldCard('أعلى المديونيات', 'topDebts', debtsSummary, tbl(['العميل', 'المستحق', ''], topDue.map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id), 'btn sm ghost')]), noDebts, { mini: true, cls: ['c-name', 'c-amt', 'c-act'], hrefs: topDue.map(r => `#/customer?id=${r.c.id}`) })),
+      foldCard('آخر الفواتير', 'latestInvoices', latestSummary, tbl(['التاريخ', 'العميل', 'الإجمالي', ''], latest.map(i => [formatDateShort(i.invoiceDate), cname[i.customerId] || '—', formatEGP(i.netContractPiastres), link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm ghost')]), noInvoices, { mini: true, cls: ['c-date', 'c-name', 'c-amt', 'c-act'], hrefs: latest.map(i => `#/invoice?id=${i.id}`) })),
+      await carpentersPanel({ foldKey: 'carpentersHome' })));
 }
 
 /** ملف العميل: كل ما يخصه في صفحة واحدة. */
@@ -1662,7 +1722,7 @@ async function renderProfile(v, params) {
 /** شاشة التحصيل: بحث ثم مربع التحصيل. الروابط القديمة ?customer= تفتح المربع مباشرة. */
 async function renderCollectPage(v, params) {
   const d = await loadAll(), due = d.c.map(c => ({ c, ...custData(d, c) })).filter(r => r.balance > 0).sort((a, b) => b.balance - a.balance);
-  v.append(hero('collect'), el('div', { className: 'card' }, el('h3', { textContent: 'العملاء المستحق عليهم' }), tbl(['العميل', 'الهاتف', 'المستحق', ''], due.map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), r.c.phone || '—', formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id))]), 'لا توجد مديونيات.')));
+  v.append(hero('collect'), el('div', { className: 'card' }, el('h3', { textContent: 'العملاء المستحق عليهم' }), tbl(['العميل', 'الهاتف', 'المستحق', ''], due.map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), r.c.phone || '—', formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id), 'btn sm ghost')]), 'لا توجد مديونيات.')));
   if (params.get('customer')) { history.replaceState(null, '', '#/collect'); openCollect(params.get('customer'), params.get('invoice')); }
 }
 
@@ -3627,13 +3687,14 @@ const {formatEGP} = __m["core/formatters"];
 const {normText} = __m["core/validators"];
 const {invoiceTotals} = __m["domain/accounting"];
 const {navigate} = __m["shell/router"];
+const {emptyState} = __m["ui/emptyState"];
 const {isSettled, loadAll} = __m["features/quickAccess/quick"];
 const {openDeleteInvoice} = __m["features/invoices/invoiceDelete"];
 
 /** جميع الفواتير: صف واحد لكل عميل منعاً للتشتت. العميل صاحب فاتورة واحدة يظهر بفاتورته، ومن له أكثر من فاتورة يُفتح له حسابه (ملف العميل). */
 async function renderList(v) {
   const d = await loadAll(), { c: custs, i: invs, it: items, p: pays } = d;
-  if (!invs.length) { v.append(el('div', { className: 'card empty', textContent: 'لا توجد فواتير بعد.' })); return; }
+  if (!invs.length) { v.append(el('div', { className: 'card' }, emptyState({ title: 'لا توجد فواتير بعد', text: 'أنشئ أول فاتورة وستظهر هنا مع حالة سدادها.', action: 'إنشاء فاتورة جديدة', href: '#/invoices/new' }))); return; }
   const cm = Object.fromEntries(custs.map(c => [c.id, c])), settled = new Set(custs.filter(c => isSettled(d, c)).map(c => c.id)); // المسدَّدون بالكامل في «الأرشيف»
   const archLink = el('a', { href: '#/archive' });
   invs.sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -3644,14 +3705,14 @@ async function renderList(v) {
     const rows = [...groups.entries()];
     const shown = rows.reduce((n, [, l]) => n + l.length, 0);
     info.replaceChildren(`عدد العملاء: ${rows.length} — إجمالي الفواتير: ${shown}`, ...(settled.size ? [' — ', Object.assign(archLink, { textContent: `${settled.size} عميل مسدَّد بالكامل في الأرشيف` })] : []));
-    holder.replaceChildren(rows.length ? el('table', {}, el('thead', {}, el('tr', {}, ...['التاريخ', 'العميل', 'الهاتف', 'صافي التعاقد', 'المدفوع', 'المتبقي', ''].map(x => el('th', { textContent: x })))),
+    holder.replaceChildren(rows.length ? el('table', {}, el('thead', {}, el('tr', {}, ...['العميل', 'الهاتف', 'التاريخ', 'صافي التعاقد', 'المدفوع', 'المتبقي', ''].map(x => el('th', { textContent: x })))),
       el('tbody', {}, ...rows.map(([cid, list]) => {
         const c = cm[cid] || {}, ts = list.map(i => invoiceTotals(items.filter(x => x.invoiceId === i.id), pays.filter(p => p.invoiceId === i.id), i)), sum = k => ts.reduce((a, t) => a + t[k], 0), many = list.length > 1, one = list[0];
         const nameCell = many ? el('td', {}, el('a', { href: `#/customer?id=${cid}`, textContent: c.name || '—' }), ' ', el('span', { className: 'chip', textContent: `${list.length} فواتير` })) : el('td', { textContent: c.name || '—' });
         const acts = many ? el('a', { className: 'btn', href: `#/customer?id=${cid}`, textContent: 'فتح الحساب' })
           : el('div', { className: 'acts' }, el('a', { className: 'btn', href: `#/invoice?id=${one.id}`, textContent: 'فتح' }), el('a', { className: 'btn', href: `#/invoice/edit?id=${one.id}`, textContent: 'تعديل' }),
               el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: () => openDeleteInvoice(one, c.name, ts[0], () => { invs.splice(invs.indexOf(one), 1); if (!invs.length) navigate(); else draw(); }) }));
-        return el('tr', {}, el('td', { textContent: one.invoiceDate }), nameCell, el('td', { textContent: c.phone || '—' }), el('td', { textContent: formatEGP(sum('net')) }), el('td', { textContent: formatEGP(sum('paid')) }), el('td', { textContent: formatEGP(sum('remaining')) }), el('td', {}, acts));
+        return el('tr', {}, nameCell, el('td', { textContent: c.phone || '—' }), el('td', { textContent: one.invoiceDate }), el('td', { textContent: formatEGP(sum('net')) }), el('td', { textContent: formatEGP(sum('paid')) }), el('td', { textContent: formatEGP(sum('remaining')) }), el('td', {}, acts));
       })))
       : el('div', { className: 'empty', textContent: s ? 'لا توجد فواتير مطابقة للبحث.' : 'لا توجد فواتير عليها مستحقات — كل العملاء مسدَّدون بالكامل وهم في الأرشيف.' }));
   };
@@ -4338,322 +4399,6 @@ const invoicesFeature = {
 };
 
 return {invoicesFeature};
-})();
-__m["features/catalog/catalogContext"] = (() => {
-// حالة شاشة الأقسام المشتركة بين لوحاتها: الإعداد الحالي، الحفظ، والرسائل.
-const {el} = __m["core/dom"];
-const {getConfig} = __m["domain/catalog/catalog"];
-const {saveCatalog} = __m["infrastructure/catalogStore"];
-
-/** redrawAll تُعيَّن من الشاشة بعد إنشاء اللوحات (تجنباً للاعتماد الدائري بينها وبين السياق). */
-function createCatalogContext() {
-  const message = el('div', { className: 'err' });
-  const hint = el('div', { className: 'hint' });
-  const ctx = {
-    config: structuredClone(getConfig()),
-    message, hint, redrawAll: () => {},
-    fail(text) { message.textContent = text; hint.textContent = ''; },
-    /** يحفظ الإعداد الجديد ثم يعيد رسم الشاشة، أو يعرض سبب الفشل. */
-    async persist(next, done) {
-      try {
-        await saveCatalog(next);
-        ctx.config = structuredClone(getConfig());
-        ctx.fail('');
-        hint.textContent = done || 'تم الحفظ';
-        ctx.redrawAll();
-      } catch (error) { ctx.fail('تعذّر الحفظ: ' + error.message); }
-    },
-  };
-  return ctx;
-}
-
-/** أزرار الصفوف: عادي أو خطر. */
-const rowButton = (text, onclick, danger = false) =>
-  el('button', { className: danger ? 'btn danger' : 'btn', type: 'button', textContent: text, onclick });
-const actionsCell = (...buttons) => el('td', {}, el('div', { className: 'acts' }, ...buttons));
-const headerRow = (...titles) => el('thead', {}, el('tr', {}, ...titles.map((t) => el('th', { textContent: t }))));
-
-return {createCatalogContext, rowButton, actionsCell, headerRow};
-})();
-__m["features/catalog/stylesPanel"] = (() => {
-const {toastUndo} = __m["ui/ui"];
-const {el} = __m["core/dom"];
-const {normText} = __m["core/validators"];
-const {rowButton, actionsCell, headerRow} = __m["features/catalog/catalogContext"];
-
-const sameStyle = (a, b) => normText(a) === normText(b);
-
-/** لوحة الاستايلات: إضافة وتعديل وحذف (لا يُحذف آخر استايل). */
-function createStylesPanel(ctx) {
-  const box = el('div', { className: 'card' });
-
-  function addRow() {
-    const input = el('input', { placeholder: 'استايل جديد (مثال: مودرن 2027)', maxLength: 40 });
-    const add = rowButton('إضافة', async () => {
-      const name = input.value.trim();
-      if (!name) return ctx.fail('اكتب اسم الاستايل');
-      if (ctx.config.styles.some((s) => sameStyle(s, name))) return ctx.fail('الاستايل موجود بالفعل');
-      await ctx.persist({ ...ctx.config, styles: [...ctx.config.styles, name] }, 'تمت إضافة الاستايل');
-    });
-    return el('div', { className: 'row' }, input, add);
-  }
-
-  function editingRow(style, index) {
-    const input = el('input', { value: style, maxLength: 40 });
-    const save = rowButton('حفظ', async () => {
-      const name = input.value.trim();
-      if (!name) return ctx.fail('اسم الاستايل مطلوب');
-      if (ctx.config.styles.some((other, j) => j !== index && sameStyle(other, name))) return ctx.fail('الاستايل موجود بالفعل');
-      await ctx.persist({ ...ctx.config, styles: ctx.config.styles.map((s, j) => (j === index ? name : s)) }, 'تم تعديل الاستايل');
-    });
-    return el('tr', {}, el('td', {}, input), actionsCell(save, rowButton('إلغاء', () => draw(), true)));
-  }
-
-  function readRow(style, index) {
-    const remove = rowButton('حذف', async () => {
-      if (ctx.config.styles.length <= 1) return ctx.fail('لا يمكن حذف آخر استايل');
-      const before = structuredClone(ctx.config);
-      await ctx.persist({ ...ctx.config, styles: ctx.config.styles.filter((_, j) => j !== index) }, 'تم حذف الاستايل');
-      toastUndo(`تم حذف الاستايل «${style}»`, () => ctx.persist(before, 'تم التراجع عن حذف الاستايل'));
-    }, true);
-    return el('tr', {}, el('td', { textContent: style }), actionsCell(rowButton('تعديل', () => draw(index)), remove));
-  }
-
-  function draw(editingIndex = -1) {
-    const rows = ctx.config.styles.map((s, i) => (i === editingIndex ? editingRow(s, i) : readRow(s, i)));
-    const table = el('table', {}, headerRow('الاستايل', 'إجراءات'), el('tbody', {}, ...rows));
-    box.replaceChildren(el('h3', { textContent: 'الاستايلات' }), addRow(), table);
-  }
-  return { box, draw };
-}
-
-return {createStylesPanel};
-})();
-__m["features/catalog/categoriesPanel"] = (() => {
-const {confirmDialog} = __m["ui/dialog"];
-const {toastUndo} = __m["ui/ui"];
-const {el} = __m["core/dom"];
-const {DEFAULT_CATEGORIES, DEFAULT_STYLES} = __m["domain/catalog/catalog"];
-const {kindLabel, categorySummary} = __m["domain/catalog/kinds/index"];
-const {rowButton, actionsCell, headerRow} = __m["features/catalog/catalogContext"];
-
-/** جدول الأقسام: النوع والقواعد يأتيان من وصف النوع نفسه، فلا يلزم تعديل هذا الملف لنوع جديد. */
-function createCategoriesPanel(ctx, { editCategory }) {
-  const box = el('div', { className: 'card' });
-
-  const removeButton = (category) => rowButton('حذف', async () => {
-    const before = structuredClone(ctx.config);
-    await ctx.persist({ ...ctx.config, categories: ctx.config.categories.filter((c) => c.id !== category.id) }, 'تم حذف القسم');
-    toastUndo(`تم حذف القسم «${category.name}»`, () => ctx.persist(before, 'تم التراجع عن حذف القسم'));
-  }, true);
-
-  const row = (category) => el('tr', {},
-    el('td', { textContent: category.name }),
-    el('td', { textContent: kindLabel(category.kind) }),
-    el('td', { textContent: categorySummary(category) }),
-    actionsCell(rowButton('تعديل', () => editCategory(category.id)), category.locked ? '' : removeButton(category)));
-
-  const restoreDefaults = () => rowButton('استعادة الأقسام والاستايلات الافتراضية', async () => {
-    const ok = await confirmDialog({
-      title: 'استعادة القوائم الافتراضية', message: 'سيُستبدل ما أضفته أو عدّلته بالقوائم الافتراضية.',
-      confirmText: 'استعادة', danger: true,
-    });
-    if (!ok) return;
-    const defaults = { styles: [...DEFAULT_STYLES], categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })) };
-    await ctx.persist(defaults, 'تمت استعادة القوائم الافتراضية');
-  }, true);
-
-  function draw() {
-    box.replaceChildren(el('h3', { textContent: 'الأقسام' }),
-      el('table', {}, headerRow('القسم', 'النوع', 'القواعد', 'إجراءات'),
-        el('tbody', {}, ...ctx.config.categories.map(row))),
-      restoreDefaults());
-  }
-  return { box, draw };
-}
-
-return {createCategoriesPanel};
-})();
-__m["features/catalog/kindFormSections"] = (() => {
-// حقول إعداد كل نوع قسم داخل نموذج الإضافة/التعديل. نوع جديد قابل للإنشاء = عنصر جديد هنا.
-// القسم: { kinds: [أنواع تعرضه], build(current) → { node, sync?(kind), apply(def, kind) } }
-//   apply ترمي Error برسالة مفهومة إن كانت المدخلات غير صالحة، وإلا تكتب القيم داخل def.
-const {el} = __m["core/dom"];
-const {lab} = __m["ui/controls"];
-
-const MAX_LIMIT = 100000;
-const MAX_INCLUDES = 30;
-
-const limitsSection = {
-  kinds: ['count', 'size'],
-  build(cur) {
-    const label = el('input', { value: cur?.label || '', placeholder: 'مثل: عدد الضلف' });
-    const min = el('input', { type: 'number', min: 1, value: cur?.min ?? 1 });
-    const max = el('input', { type: 'number', min: 1, value: cur?.max ?? 10 });
-    const unit = el('input', { value: cur?.unit || '', placeholder: 'مثل: ضلفة' });
-    const typed = el('input', { type: 'checkbox', checked: cur ? cur.input === 'typed' : false });
-    const unitField = lab('الوحدة', unit);
-    const typedField = el('label', {}, typed, ' إدخال العدد بالكتابة (بدل أزرار الاختيار)');
-    const sizeUnit = el('select', {},
-      el('option', { value: 'cm', textContent: 'سنتيمتر (سم)' }), el('option', { value: 'm', textContent: 'متر (1.50 = متر ونصف)' }));
-    sizeUnit.value = cur?.sizeUnit === 'm' ? 'm' : 'cm';
-    const sizeUnitField = lab('وحدة المقاس', sizeUnit);
-    const minField = lab('الحد الأدنى', min);
-    const maxField = lab('الحد الأقصى', max);
-    const node = el('div', { className: 'row' },
-      lab('اسم الحقل', label), minField, maxField, sizeUnitField, unitField, typedField);
-    return {
-      node,
-      sync(kind) {
-        // المقاس بالسنتيمتر حر دائماً: لا حدّ أدنى ولا أقصى، فنخفي الحدين
-        minField.hidden = kind === 'size'; maxField.hidden = kind === 'size';
-        sizeUnitField.hidden = kind !== 'size';
-        unitField.hidden = kind !== 'count'; typedField.hidden = kind !== 'count';
-      },
-      apply(def, kind) {
-        if (!label.value.trim()) throw new Error('اسم الحقل مطلوب');
-        if (kind === 'size') {
-          delete def.min; delete def.max;
-          Object.assign(def, { label: label.value.trim(), sizeUnit: sizeUnit.value });
-          return;
-        }
-        const low = Number(min.value);
-        const high = Number(max.value);
-        if (!Number.isInteger(low) || !Number.isInteger(high) || low < 1 || high < low || high > MAX_LIMIT) {
-          throw new Error('الحدان أعداد صحيحة: الأدنى 1 على الأقل، والأقصى لا يقل عن الأدنى');
-        }
-        Object.assign(def, { label: label.value.trim(), min: low, max: high });
-        if (kind === 'count') Object.assign(def, { unit: unit.value.trim(), input: typed.checked ? 'typed' : 'chips' });
-      },
-    };
-  },
-};
-
-const fixedSection = {
-  kinds: ['fixed'],
-  build(cur) {
-    const text = el('input', { value: cur?.text || '', placeholder: 'النص الثابت الذي يُطبع في الفاتورة' });
-    return {
-      node: el('div', { className: 'row' }, lab('النص', text)),
-      apply(def) {
-        if (!text.value.trim()) throw new Error('النص الثابت مطلوب');
-        def.text = text.value.trim();
-      },
-    };
-  },
-};
-
-const includesSection = {
-  kinds: ['includes'],
-  build(cur) {
-    const usesStyle = el('input', { type: 'checkbox', checked: !!cur?.usesStyle });
-    const list = el('textarea', {
-      rows: 5, className: 'wide', placeholder: 'اكتب كل مشتمل في سطر', value: (cur?.includes || []).join('\n'),
-    });
-    return {
-      node: el('div', {}, el('label', {}, usesStyle, ' يطلب اختيار الاستايل'), lab('المشتملات (سطر لكل مشتمل)', list)),
-      apply(def) {
-        const names = [...new Set(list.value.split('\n').map((x) => x.trim()).filter(Boolean))];
-        if (!names.length) throw new Error('اكتب مشتملاً واحداً على الأقل');
-        if (names.length > MAX_INCLUDES) throw new Error(`الحد الأقصى ${MAX_INCLUDES} مشتملاً`);
-        Object.assign(def, { includes: names, usesStyle: usesStyle.checked });
-      },
-    };
-  },
-};
-
-const KIND_FORM_SECTIONS = [limitsSection, fixedSection, includesSection];
-
-return {KIND_FORM_SECTIONS};
-})();
-__m["features/catalog/categoryForm"] = (() => {
-const {el} = __m["core/dom"];
-const {normText} = __m["core/validators"];
-const {uid} = __m["core/formatters"];
-const {creatableKinds} = __m["domain/catalog/kinds/index"];
-const {lab} = __m["ui/controls"];
-const {rowButton} = __m["features/catalog/catalogContext"];
-const {KIND_FORM_SECTIONS} = __m["features/catalog/kindFormSections"];
-
-/** نموذج إضافة قسم جديد أو تعديل قسم قائم. حقول كل نوع تأتي من kindFormSections. */
-function createCategoryForm(ctx) {
-  const box = el('div', { className: 'card' });
-
-  function draw(editId = null) {
-    const cur = editId ? ctx.config.categories.find((c) => c.id === editId) : null;
-    const creatable = creatableKinds();
-    const name = el('input', { value: cur?.name || '', maxLength: 40, placeholder: 'اسم القسم' });
-    const kindSelect = el('select', { disabled: !!cur }, ...creatable.map((k) => el('option', { value: k.id, textContent: k.label })));
-    if (cur && creatable.some((k) => k.id === cur.kind)) kindSelect.value = cur.kind;
-    const kindNow = () => (cur ? cur.kind : kindSelect.value);
-
-    const sections = KIND_FORM_SECTIONS.map((section) => ({ section, ...section.build(cur) }));
-    const sync = () => sections.forEach((s) => { s.node.hidden = !s.section.kinds.includes(kindNow()); s.sync?.(kindNow()); });
-    kindSelect.onchange = sync;
-    sync();
-
-    /** يبني تعريف القسم من النموذج أو يرمي خطأً مفهوماً. */
-    function readDefinition() {
-      const trimmed = name.value.trim();
-      if (!trimmed) throw new Error('اسم القسم مطلوب');
-      const duplicate = ctx.config.categories.some((c) => c.id !== cur?.id && normText(c.name) === normText(trimmed));
-      if (duplicate) throw new Error('يوجد قسم بنفس الاسم');
-      const kind = kindNow();
-      const def = { ...(cur || {}), id: cur?.id || 'c_' + uid().slice(0, 8), name: trimmed, kind };
-      sections.filter((s) => s.section.kinds.includes(kind)).forEach((s) => s.apply(def, kind));
-      return def;
-    }
-    const save = rowButton(cur ? 'حفظ التعديلات' : 'إضافة القسم', async () => {
-      try {
-        const def = readDefinition();
-        const categories = cur ? ctx.config.categories.map((c) => (c.id === cur.id ? def : c)) : [...ctx.config.categories, def];
-        await ctx.persist({ ...ctx.config, categories }, cur ? 'تم تعديل القسم' : 'تمت إضافة القسم');
-      } catch (error) { ctx.fail(error.message); }
-    });
-
-    box.replaceChildren(el('h3', { textContent: cur ? `تعديل القسم: ${cur.name}` : 'إضافة قسم جديد' }),
-      el('div', { className: 'row' }, lab('اسم القسم', name), cur ? '' : lab('نوع القسم', kindSelect)),
-      ...sections.map((s) => s.node),
-      el('div', { className: 'actions' }, save, cur ? rowButton('إلغاء التعديل', () => draw(), true) : ''));
-  }
-  return { box, draw };
-}
-
-return {createCategoryForm};
-})();
-__m["features/catalog/catalogAdmin"] = (() => {
-// شاشة الأقسام والاستايلات: تجمع اللوحات الثلاث (الاستايلات، الأقسام، نموذج القسم) حول سياق مشترك.
-const {loadCatalog} = __m["infrastructure/catalogStore"];
-const {createCatalogContext} = __m["features/catalog/catalogContext"];
-const {createStylesPanel} = __m["features/catalog/stylesPanel"];
-const {createCategoriesPanel} = __m["features/catalog/categoriesPanel"];
-const {createCategoryForm} = __m["features/catalog/categoryForm"];
-
-async function renderCatalog(view) {
-  await loadCatalog();
-  const ctx = createCatalogContext();
-  const styles = createStylesPanel(ctx);
-  const form = createCategoryForm(ctx);
-  const editCategory = (id) => { form.draw(id); form.box.scrollIntoView({ behavior: 'smooth' }); };
-  const categories = createCategoriesPanel(ctx, { editCategory });
-
-  ctx.redrawAll = () => { styles.draw(); categories.draw(); form.draw(); };
-  ctx.redrawAll();
-  view.append(ctx.message, ctx.hint, styles.box, categories.box, form.box);
-}
-
-return {renderCatalog};
-})();
-__m["features/catalog/feature"] = (() => {
-const {renderCatalog} = __m["features/catalog/catalogAdmin"];
-
-const catalogFeature = {
-  id: 'catalog',
-  routes: [{ path: '/catalog', title: 'الأقسام والاستايلات', render: renderCatalog }],
-  navSub: [{ parent: 'settings', label: 'الأقسام والاستايلات', path: '/catalog', order: 20 }],
-};
-
-return {catalogFeature};
 })();
 __m["infrastructure/printerStore"] = (() => {
 // مقاسات الورق وتعريفات الطابعات وإعداداتها الافتراضية. تُحفظ في مخزن الإعدادات (ضمن النسخ الاحتياطي).
@@ -5720,389 +5465,20 @@ async function renderPrint(v, params) {
     el('button', { className: 'btn light', type: 'button', textContent: 'تصدير PDF', onclick: async () => { warn.textContent = ''; try { if (!doc) throw new Error('لا يوجد مستند'); const bytes = await exportPdf(doc.pages, doc.paper, { range: pages() }), name = `${safeName(customer?.name || 'عميل')} - ${docTypeName(st.doc)} - ${inv.invoiceDate}.pdf`, r = await savePdfBytes(bytes, name, customer, await getBackupFolder(true)); toast(r.where === 'folder' ? 'حُفظت النسخة في مجلد العميل' : 'تم تنزيل ملف PDF'); } catch (e) { warn.textContent = e.message; } } }),
     el('button', { className: 'btn light', type: 'button', textContent: 'حفظ القالب والطابعة كافتراضي لهذا المستند', onclick: async () => { defaults[st.doc] = { templateId: st.tplId, profileId: st.profId }; await savePrintDefaults(defaults); toast('تم حفظ الإعداد الافتراضي'); } }),
     el('button', { className: 'btn light', type: 'button', textContent: 'طباعة صفحة معايرة', onclick: () => { try { const w = doc?.paper.w || 210, h = doc?.paper.h || 297; printPages([calibrationPage({ w, h })], { w, h }, { title: 'صفحة معايرة' }); } catch (e) { warn.textContent = e.message; } } }),
-    el('a', { className: 'btn light', href: `#/invoice?id=${id}`, textContent: 'رجوع للفاتورة' }), tpl || st.tplId ? el('a', { className: 'btn light', href: '#/print/templates', textContent: 'إدارة القوالب' }) : '');
+    el('a', { className: 'btn light', href: `#/invoice?id=${id}`, textContent: 'رجوع للفاتورة' }));
   v.replaceChildren(el('div', { className: 'card no-print' }, el('h3', { textContent: `طباعة — ${customer?.name || ''}` }), tools, act, warn), el('div', { className: 'card no-print' }, info, modeBar, stage));
   copies.value = profile()?.copies || 1; draw(); await build();
 }
 
 return {renderPrint};
 })();
-__m["features/printing/templateAdmin"] = (() => {
-// إدارة قوالب الطباعة + القوالب الافتراضية لكل مستند + بيانات المعرض والشروط.
-const {promptDialog, confirmDialog} = __m["ui/dialog"];
-const {el} = __m["core/dom"];
-const {toast, toastUndo} = __m["ui/ui"];
-const {getTemplates, saveTemplate, deleteTemplate, getBg, setBg, duplicateTemplate, restoreBuiltin, exportTemplateJSON, importTemplateJSON, normalizeTemplate, newElement} = __m["features/printing/templates"];
-const {DOC_TYPES, docTypeName, getPrintDefaults, savePrintDefaults, getProfiles} = __m["infrastructure/printerStore"];
-const {getBiz, saveBiz, TERM_SECTIONS} = __m["features/printing/fields"];
-
-const opt = (v, t, sel) => el('option', { value: v, textContent: t, selected: !!sel });
-const fld = (label, ...c) => el('label', { className: 'f' }, label, ...c);
-const download = (name, text) => { const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name }); document.body.append(a); a.click(); a.remove(); };
-
-async function renderTemplates(v) {
-  const draw = async () => {
-    const [list, defaults, profiles, biz] = await Promise.all([getTemplates(), getPrintDefaults(), getProfiles(), getBiz()]), err = el('div', { className: 'err' });
-    const run = fn => async () => { err.textContent = ''; try { await fn(); } catch (e) { err.textContent = e.message; } };
-    const isDef = t => defaults[t.docType]?.templateId === t.id || (!defaults[t.docType]?.templateId && list.find(x => x.docType === t.docType)?.id === t.id);
-    /* --- قوالب --- */
-    const nName = el('input', { placeholder: 'اسم القالب الجديد' }), nType = el('select', {}, ...DOC_TYPES.map(([a, b]) => opt(a, b))), nBase = el('select', {}, opt('', 'قالب فارغ'), ...list.map(t => opt(t.id, `نسخة من: ${t.name}`)));
-    const create = run(async () => {
-      const name = nName.value.trim() || 'قالب جديد'; let t;
-      if (nBase.value) { t = await duplicateTemplate(nBase.value, name); t.docType = nType.value; t = await saveTemplate(t); }
-      else t = await saveTemplate(normalizeTemplate({ name, docType: nType.value, paper: { id: 'A4', w: 210, h: 297, orientation: 'portrait' }, elements: [newElement('logo', { x: 172, y: 10, w: 28, h: 28 })] }));
-      location.hash = `#/print/designer?id=${t.id}`;
-    });
-    const file = el('input', { type: 'file', accept: '.json,application/json', onchange: run(async () => { const f = file.files[0]; if (!f) return; const t = await importTemplateJSON(await f.text()); toast('تم استيراد القالب'); await draw(); }) });
-    const rows = list.map(t => el('tr', {}, el('td', {}, el('b', { textContent: t.name }), t.builtin ? el('span', { className: 'chip', textContent: 'أصلي', style: 'margin-inline-start:6px' }) : ''), el('td', { textContent: docTypeName(t.docType) }), el('td', { textContent: `${t.paper.w} × ${t.paper.roll ? 'رول' : t.paper.h} مم` }), el('td', { textContent: isDef(t) ? '✓ افتراضي' : '' }), el('td', { textContent: (t.updatedAt || '').slice(0, 10) }),
-      el('td', {}, el('div', { className: 'actions' },
-        el('a', { className: 'btn', href: `#/print/designer?id=${t.id}`, textContent: 'تعديل' }),
-        el('button', { className: 'btn light', type: 'button', textContent: 'نسخ', onclick: run(async () => { await duplicateTemplate(t.id); await draw(); }) }),
-        el('button', { className: 'btn light', type: 'button', textContent: 'إعادة تسمية', onclick: run(async () => { const n = await promptDialog({ title: 'إعادة تسمية القالب', label: 'الاسم الجديد', value: t.name, required: true, confirmText: 'حفظ الاسم' }); if (n) { await saveTemplate({ ...t, name: n }); await draw(); } }) }),
-        el('button', { className: 'btn light', type: 'button', textContent: 'افتراضي', onclick: run(async () => { defaults[t.docType] = { ...(defaults[t.docType] || {}), templateId: t.id }; await savePrintDefaults(defaults); await draw(); }) }),
-        el('button', { className: 'btn light', type: 'button', textContent: 'تصدير', onclick: run(async () => download(`${t.name}.template.json`, await exportTemplateJSON(t.id))) }),
-        t.builtin ? el('button', { className: 'btn light', type: 'button', textContent: 'استعادة الأصلي', onclick: run(async () => { if (await confirmDialog({ title: 'استعادة القالب الأصلي', message: 'سيُستبدل تصميم القالب بالتصميم الأصلي (تُفقد تعديلاتك عليه).', confirmText: 'استعادة', danger: true })) { await restoreBuiltin(t.id); await draw(); } }) })
-          : el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { const snapshot = structuredClone(t), bg = await getBg(t.id); await deleteTemplate(t.id); await draw(); toastUndo(`تم حذف القالب «${snapshot.name}»`, async () => { await saveTemplate(snapshot, false); if (bg) await setBg(snapshot.id, bg); await draw(); }); }) })))));
-    /* --- افتراضيات --- */
-    const defRows = DOC_TYPES.map(([k, label]) => { const ts = list.filter(t => t.docType === k), d = defaults[k] || {};
-      const ts_ = el('select', {}, ...ts.map(t => opt(t.id, t.name, t.id === (d.templateId || ts[0]?.id)))), ps = el('select', {}, ...profiles.map(p => opt(p.id, p.name, p.id === (d.profileId || profiles[0]?.id))));
-      const sv = run(async () => { defaults[k] = { templateId: ts_.value, profileId: ps.value }; await savePrintDefaults(defaults); toast('تم الحفظ'); }); ts_.onchange = sv; ps.onchange = sv;
-      return el('tr', {}, el('td', { textContent: label }), el('td', {}, ts_), el('td', {}, ps)); });
-    /* --- بيانات المعرض والشروط --- */
-    const b = structuredClone(biz), inp = (key, ph, multi) => { const i = el(multi ? 'textarea' : 'input', { value: key.split('.').reduce((o, k) => o[k], b) || '', placeholder: ph || '', className: 'wide' }); if (multi) i.rows = 3; i.oninput = () => { const ks = key.split('.'), last = ks.pop(); ks.reduce((o, k) => o[k], b)[last] = i.value; }; return i; };
-    const bizCard = el('div', { className: 'card' }, el('h3', { textContent: 'بيانات المعرض والشروط (تُستخدم في كل القوالب)' }), el('div', { className: 'row' }, fld('اسم المعرض', inp('name')), fld('هاتف المعرض', inp('phone')), fld('واتساب', inp('whatsapp')), fld('العنوان', inp('address')), fld('المدير', inp('manager')), fld('الموظف المسؤول', inp('employee'))), fld('العبارة الختامية (التذييل)', inp('footer')), ...TERM_SECTIONS.filter(s => s[0] !== 'clause').map(([k, l]) => fld(l, inp('terms.' + k, '', true))),
-      el('div', { className: 'actions' }, el('button', { className: 'btn', type: 'button', textContent: 'حفظ البيانات والشروط', onclick: run(async () => { await saveBiz(b); toast('تم الحفظ'); }) })));
-    v.replaceChildren(el('div', { className: 'card' }, el('h3', { textContent: 'قوالب الطباعة' }),
-      el('div', { className: 'row' }, fld('اسم القالب', nName), fld('نوع المستند', nType), fld('الأساس', nBase), el('button', { className: 'btn', type: 'button', textContent: 'إنشاء وفتح المصمم', onclick: create }), fld('استيراد قالب (JSON)', file)), err,
-      el('div', { className: 'tw' }, el('table', {}, el('thead', {}, el('tr', {}, ...['القالب', 'المستند', 'الورق', '', 'آخر تعديل', 'إجراءات'].map(h => el('th', { textContent: h })))), el('tbody', {}, ...rows)))),
-      el('div', { className: 'card' }, el('h3', { textContent: 'الإعدادات الافتراضية لكل نوع مستند' }), el('div', { className: 'tw' }, el('table', {}, el('thead', {}, el('tr', {}, ...['المستند', 'القالب الافتراضي', 'الطابعة الافتراضية'].map(h => el('th', { textContent: h })))), el('tbody', {}, ...defRows)))), bizCard);
-  };
-  await draw();
-}
-
-return {renderTemplates};
-})();
-__m["features/printing/printerAdmin"] = (() => {
-// تعريفات الطابعات ومقاسات الورق ومعايرة الطباعة بالمليمتر (لكل طابعة ولكل مقاس ورق).
-const {el} = __m["core/dom"];
-const {toast, toastUndo} = __m["ui/ui"];
-const {getPapers, saveCustomPapers, getProfiles, saveProfiles, newProfile, PRINTER_TYPES, FEEDS, BUILTIN_PAPERS, paperSize} = __m["infrastructure/printerStore"];
-const {calibrationPage, printPages} = __m["features/printing/printing"];
-const {uid} = __m["core/formatters"];
-const {clamp} = __m["domain/layoutOps"];
-
-const opt = (v, t, sel) => el('option', { value: v, textContent: t, selected: !!sel });
-const fld = (label, ...c) => el('label', { className: 'f' }, label, ...c);
-const num = (val, set, o = {}) => { const i = el('input', { type: 'number', value: val, step: o.step || 1, style: 'width:100px' }); i.oninput = () => { if (i.value !== '') set(Number(i.value)); }; return i; };
-const PRESET = { thermal80: ['T80', 'roll'], thermal58: ['T58', 'roll'], dotmatrix: ['A4', 'continuous'] };
-
-async function renderPrinters(v) {
-  const draw = async () => {
-    const [papers, profiles] = await Promise.all([getPapers(), getProfiles()]), err = el('div', { className: 'err' }), custom = papers.filter(p => !BUILTIN_PAPERS.some(b => b.id === p.id));
-    const run = fn => async () => { err.textContent = ''; try { await fn(); } catch (e) { err.textContent = e.message; } };
-    const pn = el('input', { placeholder: 'اسم المقاس' }), pw = el('input', { type: 'number', placeholder: 'العرض مم', style: 'width:110px' }), ph = el('input', { type: 'number', placeholder: 'الارتفاع مم', style: 'width:110px' });
-    const paperCard = el('div', { className: 'card' }, el('h3', { textContent: 'مقاسات الورق' }),
-      el('div', { className: 'tw' }, el('table', {}, el('thead', {}, el('tr', {}, ...['المقاس', 'العرض × الارتفاع (مم)', ''].map(h => el('th', { textContent: h })))), el('tbody', {}, ...papers.map(p => el('tr', {}, el('td', { textContent: p.name }), el('td', { textContent: p.roll ? `${p.w} × تلقائي (رول)` : `${p.w} × ${p.h}` }), el('td', {}, BUILTIN_PAPERS.some(b => b.id === p.id) ? '' : el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { if (profiles.some(x => x.paperId === p.id)) throw new Error('المقاس مستخدم في تعريف طابعة'); await saveCustomPapers(custom.filter(c => c.id !== p.id)); await draw(); }) }))))))),
-      el('div', { className: 'row' }, fld('مقاس جديد', pn), fld('العرض', pw), fld('الارتفاع', ph), el('button', { className: 'btn', type: 'button', textContent: 'إضافة', onclick: run(async () => { const w = Number(pw.value), h = Number(ph.value); if (!pn.value.trim() || !(w >= 20 && w <= 2000) || !(h >= 20 && h <= 5000)) throw new Error('أدخل اسماً وأبعاداً صحيحة بالمليمتر (العرض 20–2000، الارتفاع 20–5000)'); await saveCustomPapers([...custom, { id: 'c-' + uid().slice(0, 8), name: pn.value.trim(), w, h }]); await draw(); }) })), err);
-    const profCards = profiles.map(p => {
-      const sel = (opts, val, set) => { const s = el('select', {}, ...opts.map(([a, b]) => opt(a, b, a === val))); s.onchange = () => set(s.value); return s; };
-      let calPaper = p.paperId; const calBox = el('div', { className: 'row' });
-      const drawCal = () => { const c = p.calib[calPaper] = { dx: 0, dy: 0, sx: 100, sy: 100, ...(p.calib[calPaper] || {}) }; calBox.replaceChildren(fld('إزاحة X (مم)', num(c.dx, x => { c.dx = clamp(x, -50, 50); }, { step: .1 })), fld('إزاحة Y (مم)', num(c.dy, x => { c.dy = clamp(x, -50, 50); }, { step: .1 })), fld('قياس أفقي %', num(c.sx, x => { c.sx = clamp(x, 90, 110); }, { step: .1 })), fld('قياس رأسي %', num(c.sy, x => { c.sy = clamp(x, 90, 110); }, { step: .1 }))); };
-      drawCal(); const paperSel = el('select', {}, ...papers.map(q => opt(q.id, q.name, q.id === p.paperId))), calSel = el('select', {}, ...papers.map(q => opt(q.id, q.name, q.id === calPaper)));
-      paperSel.onchange = () => { p.paperId = paperSel.value; }; calSel.onchange = () => { calPaper = calSel.value; drawCal(); };
-      const typeSel = sel(PRINTER_TYPES, p.type, x => { p.type = x; const pre = PRESET[x]; if (pre) { p.paperId = pre[0]; p.feed = pre[1]; paperSel.value = pre[0]; } });
-      const name = el('input', { value: p.name, oninput: () => { p.name = name.value; } });
-      return el('details', { className: 'card', open: profiles.length <= 2 }, el('summary', { textContent: `${p.name} — ${(PRINTER_TYPES.find(t => t[0] === p.type) || [0, p.type])[1]}`, style: 'font-weight:700;cursor:pointer' }),
-        el('div', { className: 'row' }, fld('الاسم', name), fld('النوع', typeSel), fld('الورق الافتراضي', paperSel), fld('الاتجاه', sel([['portrait', 'عمودي'], ['landscape', 'أفقي']], p.orientation, x => { p.orientation = x; })), fld('نوع التغذية', sel(FEEDS, p.feed, x => { p.feed = x; })), fld('عدد النسخ', num(p.copies, x => { p.copies = clamp(Math.round(x), 1, 99); })), fld('حجم الخط %', num(p.fontScale, x => { p.fontScale = clamp(x, 50, 200); }))),
-        el('div', { className: 'row' }, ...[['top', 'هامش أعلى'], ['bottom', 'هامش أسفل'], ['left', 'هامش يسار'], ['right', 'هامش يمين']].map(([k, l]) => fld(l + ' (مم)', num(p.margins[k], x => { p.margins[k] = clamp(x, 0, 50); }, { step: .5 })))),
-        el('h4', { textContent: 'معايرة الطباعة لمقاس الورق' }), fld('مقاس الورق', calSel), calBox,
-        el('label', { className: 'dz-cols' }, el('label', {}, el('input', { type: 'checkbox', checked: p.escpos.cutter, onchange: ev => { p.escpos.cutter = ev.target.checked; } }), ' قاطع الورق (ESC/POS — قيد التجهيز: يُحفظ الإعداد فقط)')), el('label', { className: 'dz-cols' }, el('label', {}, el('input', { type: 'checkbox', checked: p.escpos.drawer, onchange: ev => { p.escpos.drawer = ev.target.checked; } }), ' درج النقود (ESC/POS — قيد التجهيز)')),
-        el('div', { className: 'actions' }, el('button', { className: 'btn', type: 'button', textContent: 'حفظ', onclick: run(async () => { await saveProfiles(profiles); toast('تم حفظ تعريف الطابعة'); await draw(); }) }),
-          el('button', { className: 'btn light', type: 'button', textContent: 'طباعة صفحة معايرة', onclick: run(async () => { const pp = papers.find(q => q.id === calPaper) || papers[0], sz = paperSize(pp, p.orientation), h = sz.h || 200; printPages([calibrationPage({ w: sz.w, h })], { w: sz.w, h }, { title: 'صفحة معايرة' }); }) }),
-          el('button', { className: 'btn light', type: 'button', textContent: 'نسخ', onclick: run(async () => { await saveProfiles([...profiles, { ...structuredClone(p), id: uid(), name: p.name + ' (نسخة)' }]); await draw(); }) }),
-          el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { if (profiles.length < 2) throw new Error('يجب بقاء تعريف طابعة واحد على الأقل'); const before = structuredClone(profiles); await saveProfiles(profiles.filter(x => x.id !== p.id)); await draw(); toastUndo(`تم حذف تعريف الطابعة «${p.name}»`, async () => { await saveProfiles(before); await draw(); }); }) })));
-    });
-    v.replaceChildren(el('div', { className: 'card' }, el('h3', { textContent: 'الطابعات' }),
-      el('div', { className: 'actions' }, el('button', { className: 'btn', type: 'button', textContent: 'إضافة تعريف طابعة', onclick: run(async () => { await saveProfiles([...profiles, newProfile()]); await draw(); }) }))), ...profCards, paperCard);
-  };
-  await draw();
-}
-
-return {renderPrinters};
-})();
-__m["features/printing/designer"] = (() => {
-// مصمم قوالب الطباعة: لوحة ورقة بالمليمتر (سحب/تحجيم/محاذاة/تحديد متعدد/تراجع) + لوحة خصائص + معاينة صفحات فعلية.
-const {confirmDialog} = __m["ui/dialog"];
-const {el} = __m["core/dom"];
-const {toast} = __m["ui/ui"];
-const {getKV, getAll, get, getByIndex} = __m["infrastructure/db/store"];
-const {getTemplate, saveTemplate, restoreBuiltin, newElement, TYPE_NAMES, THEME_LABELS, FONTS, getBg, setBg, exportTemplateJSON} = __m["features/printing/templates"];
-const {FIELDS, makeCtx, getBiz, fieldLabel, DEFAULT_CLAUSE_TEXT, TERM_SECTIONS} = __m["features/printing/fields"];
-const {renderDesignElement, renderDocument, PX_PER_MM} = __m["features/printing/renderDoc"];
-const {alignElements, centerOnPage, distribute, sameSize, reorder, snap, round, clamp} = __m["domain/layoutOps"];
-const {getPapers, DOC_TYPES, paperSize, getProfiles, getCalib} = __m["infrastructure/printerStore"];
-const {printPages, sampleDoc, calibrationPage, scaledSheet, fileToDataUrl} = __m["features/printing/printing"];
-const {formatDate} = __m["core/formatters"];
-
-const opt = (v, t, sel) => el('option', { value: v, textContent: t, selected: !!sel });
-const fld = (label, ...c) => el('label', { className: 'dz-fld' }, el('span', { textContent: label }), ...c);
-const hexOf = (th, v) => /^#[0-9a-f]{6}$/i.test(v) ? v : (v && v[0] === '@' && /^#[0-9a-f]{6}$/i.test(th[v.slice(1)]) ? th[v.slice(1)] : '#ffffff');
-const download = (name, text, type = 'application/json') => { const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name }); document.body.append(a); a.click(); a.remove(); };
-
-async function renderDesigner(v, params) {
-  const id = params.get('id'), found = await getTemplate(id); if (!found) throw new Error('القالب غير موجود');
-  let tpl = structuredClone(found), bgData = await getBg(id);
-  const [papers, profiles, biz, clauseText, invList, customers] = await Promise.all([getPapers(), getProfiles(), getBiz(), getKV('settings', 'priceClause', DEFAULT_CLAUSE_TEXT), getAll('invoices'), getAll('customers')]);
-  const custName = Object.fromEntries(customers.map(c => [c.id, c.name]));
-  let data = sampleDoc(), profileId = profiles[0]?.id || '', mode = 'edit', zoom = 1, snapStep = 1, showGrid = true, showBg = true, dirty = false, clip = [];
-  const sel = new Set(), hist = [], redo = []; let ctx = null, drag = null;
-  v.classList.add('dz-view');
-  const snapshot = () => JSON.stringify({ name: tpl.name, docType: tpl.docType, paper: tpl.paper, theme: tpl.theme, bg: tpl.bg, opts: tpl.opts, calib: tpl.calib, elements: tpl.elements });
-  hist.push(snapshot());
-  const E = i => tpl.elements.find(e => e.id === i), selEls = () => [...sel].map(E).filter(Boolean), pageH = () => tpl.paper.roll ? (tpl.paper.ch || 200) : tpl.paper.h;
-  const mkCtx = () => { ctx = makeCtx(data, { biz, clause: clauseText, payment: data.payments.find(p => p.status === 'active') || null, docNo: '00001', docTitle: (DOC_TYPES.find(d => d[0] === tpl.docType) || [0, tpl.name])[1] }); };
-  mkCtx();
-
-  /* ---------- الحالة والتاريخ ---------- */
-  const status = el('span', { className: 'dz-status' });
-  const setDirty = d => { dirty = d; status.textContent = d ? '● تعديلات غير محفوظة' : 'محفوظ'; status.style.color = d ? '#b45309' : ''; onbeforeunload = d ? () => 'لديك تعديلات غير محفوظة' : null; };
-  const commit = () => { const s = snapshot(); if (s === hist[hist.length - 1]) return; hist.push(s); if (hist.length > 80) hist.shift(); redo.length = 0; setDirty(true); };
-  const restore = s => { const o = JSON.parse(s); Object.assign(tpl, { name: o.name, docType: o.docType, paper: o.paper, theme: o.theme, bg: o.bg, opts: o.opts, calib: o.calib, elements: o.elements }); [...sel].forEach(i => { if (!E(i)) sel.delete(i); }); mkCtx(); fullRedraw(); };
-  const undo = () => { if (hist.length < 2) return; redo.push(hist.pop()); restore(hist[hist.length - 1]); setDirty(true); };
-  const redoFn = () => { if (!redo.length) return; const s = redo.pop(); hist.push(s); restore(s); setDirty(true); };
-
-  /* ---------- اللوحة ---------- */
-  const page = el('div', { className: 'dz-page' }), sizer = el('div', { className: 'dz-sizer' }, page), stage = el('div', { className: 'dz-stage' }, sizer);
-  const gridL = el('div', { className: 'dz-grid' }), ov = el('div', { className: 'dz-ov' });
-  const toMM = ev => { const r = page.getBoundingClientRect(); return { x: (ev.clientX - r.left) / (r.width / tpl.paper.w), y: (ev.clientY - r.top) / (r.height / pageH()) }; };
-  function layout() {
-    const W = tpl.paper.w, H = pageH(), pm = PX_PER_MM * zoom;
-    page.style.cssText = `width:${W}mm;height:${H}mm;transform:scale(${zoom});`; sizer.style.width = W * pm + 'px'; sizer.style.height = H * pm + 'px';
-    const g = 'rgba(37,99,235,.28)', g5 = 'rgba(37,99,235,.12)', g1 = 'rgba(37,99,235,.07)';
-    gridL.style.display = showGrid ? '' : 'none';
-    gridL.style.backgroundImage = `linear-gradient(to right,${g} .12mm,transparent .12mm),linear-gradient(to bottom,${g} .12mm,transparent .12mm),linear-gradient(to right,${g5} .1mm,transparent .1mm),linear-gradient(to bottom,${g5} .1mm,transparent .1mm)${zoom >= 1.4 ? `,linear-gradient(to right,${g1} .08mm,transparent .08mm),linear-gradient(to bottom,${g1} .08mm,transparent .08mm)` : ''}`;
-    gridL.style.backgroundSize = `10mm 10mm,10mm 10mm,5mm 5mm,5mm 5mm${zoom >= 1.4 ? ',1mm 1mm,1mm 1mm' : ''}`;
-    sizer.querySelectorAll('.dz-ruler').forEach(r => r.remove());
-    const rh = el('div', { className: 'dz-ruler', style: `left:0;top:-20px;width:${W * pm}px;height:18px` }), rv = el('div', { className: 'dz-ruler', style: `left:-24px;top:0;width:22px;height:${H * pm}px` });
-    for (let x = 0; x <= W; x += 10) rh.append(el('span', { textContent: x / 10, style: `left:${x * pm + 2}px;top:3px` }));
-    for (let y = 0; y <= H; y += 10) rv.append(el('span', { textContent: y / 10, style: `top:${y * pm + 1}px;left:3px` }));
-    sizer.append(rh, rv);
-  }
-  function bgNode() { if (!showBg || !bgData || !tpl.bg.has) return null; return el('div', { style: `position:absolute;left:${tpl.bg.x}mm;top:${tpl.bg.y}mm;width:${tpl.bg.w}mm;height:${tpl.bg.h}mm;opacity:${tpl.bg.opacity};background-image:url(${bgData});background-size:100% 100%;z-index:0;pointer-events:none` }); }
-  const nodeFor = e => { const n = renderDesignElement(e, tpl, ctx); if (!e.visible) n.style.opacity = '.3'; return n; };
-  function drawEls() { page.replaceChildren(...[bgNode()].filter(Boolean), ...[...tpl.elements].sort((a, b) => a.z - b.z).map(nodeFor), gridL, ov); drawSel(); }
-  function refreshEl(e) { const old = page.querySelector(`.pp-el[data-id="${e.id}"]`), n = nodeFor(e); if (old) old.replaceWith(n); else page.insertBefore(n, gridL); drawSel(); }
-  function drawSel() {
-    ov.replaceChildren(); const els = selEls();
-    els.forEach(e => {
-      const b = el('div', { className: 'dz-sel' + (els.length > 1 ? ' multi' : ''), style: `left:${e.x}mm;top:${e.y}mm;width:${e.w}mm;height:${Math.max(e.h, 0.4)}mm` });
-      if (els.length === 1) for (const [d, cx, cy] of [['nw', 0, 0], ['n', .5, 0], ['ne', 1, 0], ['w', 0, .5], ['e', 1, .5], ['sw', 0, 1], ['s', .5, 1], ['se', 1, 1]]) { const h = el('div', { className: 'dz-h', style: `left:calc(${cx * 100}% - 1.2mm);top:calc(${cy * 100}% - 1.2mm);cursor:${d}-resize` }); h.dataset.h = d; b.append(h); }
-      ov.append(b);
-    });
-  }
-  const guides = []; const clearGuides = () => { guides.splice(0).forEach(g => g.remove()); };
-  const guide = (vertical, pos) => { const g = el('div', { className: 'dz-guide', style: vertical ? `left:${pos}mm;top:0;width:.25mm;height:100%` : `top:${pos}mm;left:0;height:.25mm;width:100%` }); ov.append(g); guides.push(g); };
-  function snapMove(prim, nx, ny, skip) {
-    const others = tpl.elements.filter(e => !skip.has(e.id) && e.visible), W = tpl.paper.w, H = pageH(), tol = 1.2; clearGuides();
-    const xs = [0, W / 2, W, ...others.flatMap(o => [o.x, o.x + o.w / 2, o.x + o.w])], ys = [0, H / 2, H, ...others.flatMap(o => [o.y, o.y + o.h / 2, o.y + o.h])];
-    const fit = (vals, lines) => { let best = null; for (const a of vals) for (const l of lines) { const d = l - a; if (Math.abs(d) <= tol && (best === null || Math.abs(d) < Math.abs(best.d))) best = { d, l }; } return best; };
-    const bx = fit([nx, nx + prim.w / 2, nx + prim.w], xs), by = fit([ny, ny + prim.h / 2, ny + prim.h], ys);
-    if (snapStep > 0 && !bx) nx = snap(nx, snapStep); if (snapStep > 0 && !by) ny = snap(ny, snapStep);
-    if (bx) { nx += bx.d; guide(true, bx.l); } if (by) { ny += by.d; guide(false, by.l); }
-    return [round(nx), round(ny)];
-  }
-  page.addEventListener('pointerdown', ev => {
-    if (mode !== 'edit' || ev.button !== 0) return; const p = toMM(ev), hnd = ev.target.closest('[data-h]'), hit = ev.target.closest('.pp-el'); page.setPointerCapture(ev.pointerId);
-    if (hnd) { const e = selEls()[0]; drag = { kind: 'resize', dir: hnd.dataset.h, start: p, o: { x: e.x, y: e.y, w: e.w, h: e.h }, id: e.id, moved: false }; return; }
-    if (hit) {
-      const i = hit.dataset.id; if (ev.shiftKey || ev.ctrlKey || ev.metaKey) { sel.has(i) ? sel.delete(i) : sel.add(i); } else if (!sel.has(i)) { sel.clear(); sel.add(i); }
-      drag = { kind: 'move', start: p, prim: i, origs: new Map(selEls().map(e => [e.id, { x: e.x, y: e.y }])), moved: false }; drawSel(); renderProps(); return;
-    }
-    if (!ev.shiftKey) sel.clear(); drag = { kind: 'marq', start: p, box: el('div', { className: 'dz-marq' }) }; ov.append(drag.box); drawSel(); renderProps();
-  });
-  page.addEventListener('pointermove', ev => {
-    if (!drag) return; const p = toMM(ev), dx = p.x - drag.start.x, dy = p.y - drag.start.y;
-    if (drag.kind === 'move') {
-      if (!drag.moved && Math.hypot(dx, dy) < 0.4) return; drag.moved = true; const prim = E(drag.prim), o = drag.origs.get(drag.prim);
-      const [nx, ny] = snapMove(prim, o.x + dx, o.y + dy, new Set(drag.origs.keys())), ddx = nx - o.x, ddy = ny - o.y;
-      for (const [i, oo] of drag.origs) { const e = E(i); e.x = round(oo.x + ddx); e.y = round(oo.y + ddy); const n = page.querySelector(`.pp-el[data-id="${i}"]`); if (n) { n.style.left = e.x + 'mm'; n.style.top = e.y + 'mm'; } }
-      const sels = ov.querySelectorAll('.dz-sel'); selEls().forEach((e, k) => { sels[k].style.left = e.x + 'mm'; sels[k].style.top = e.y + 'mm'; });
-    } else if (drag.kind === 'resize') {
-      drag.moved = true; const e = E(drag.id), o = drag.o, d = drag.dir; let { x, y, w, h } = o; const sn = v => snapStep > 0 ? snap(v, snapStep) : round(v);
-      if (d.includes('e')) w = Math.max(1, sn(o.x + o.w + dx) - o.x); if (d.includes('s')) h = Math.max(0.2, sn(o.y + o.h + dy) - o.y);
-      if (d.includes('w')) { const nx = Math.min(sn(o.x + dx), o.x + o.w - 1); w = o.x + o.w - nx; x = nx; } if (d.includes('n')) { const ny = Math.min(sn(o.y + dy), o.y + o.h - 0.2); h = o.y + o.h - ny; y = ny; }
-      Object.assign(e, { x: round(x), y: round(y), w: round(w), h: round(h) }); refreshEl(e);
-    } else if (drag.kind === 'marq') {
-      const x1 = Math.min(p.x, drag.start.x), y1 = Math.min(p.y, drag.start.y), x2 = Math.max(p.x, drag.start.x), y2 = Math.max(p.y, drag.start.y);
-      drag.box.style.cssText = `left:${x1}mm;top:${y1}mm;width:${x2 - x1}mm;height:${y2 - y1}mm`;
-      sel.clear(); tpl.elements.forEach(e => { if (e.x < x2 && e.x + e.w > x1 && e.y < y2 && e.y + Math.max(e.h, .5) > y1) sel.add(e.id); }); drag.sel = true;
-    }
-  });
-  const endDrag = () => { if (!drag) return; const d = drag; drag = null; clearGuides(); d.box?.remove(); if (d.moved) { commit(); selEls().forEach(refreshEl); } drawSel(); renderProps(); };
-  page.addEventListener('pointerup', endDrag); page.addEventListener('pointercancel', endDrag);
-
-  /* ---------- عمليات التعديل ---------- */
-  const applySel = (fn, { redrawProps = false } = {}) => { const els = selEls(); els.forEach(fn); els.forEach(refreshEl); setDirty(true); if (redrawProps) renderProps(); };
-  const addEl = (type, over = {}) => {
-    const e = newElement(type, over), r = stage.getBoundingClientRect(), pm = PX_PER_MM * zoom;
-    if (over.x === undefined) { e.x = round(clamp((stage.scrollLeft + r.width / 2 - 28) / pm - e.w / 2, 0, tpl.paper.w - e.w)); e.y = round(clamp((stage.scrollTop + r.height / 2 - 28) / pm - e.h / 2, 0, pageH() - e.h)); }
-    e.z = Math.max(0, ...tpl.elements.map(x => x.z)) + 1; tpl.elements.push(e); sel.clear(); sel.add(e.id); commit(); drawEls(); renderProps(); renderLayers(); return e;
-  };
-  const del = () => { if (!sel.size) return; tpl.elements = tpl.elements.filter(e => !sel.has(e.id)); sel.clear(); commit(); drawEls(); renderProps(); renderLayers(); };
-  const dup = () => { const els = selEls(); if (!els.length) return; sel.clear(); for (const e of els) { const c = structuredClone(e); c.id = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()); c.x = round(e.x + 4); c.y = round(e.y + 4); c.z = Math.max(...tpl.elements.map(x => x.z)) + 1; c.name += ' (نسخة)'; tpl.elements.push(c); sel.add(c.id); } commit(); drawEls(); renderProps(); renderLayers(); };
-  const nudge = (dx, dy) => { if (!sel.size) return; applySel(e => { e.x = round(e.x + dx); e.y = round(e.y + dy); }); commit(); };
-  const kd = ev => {
-    if (!v.isConnected) return removeEventListener('keydown', kd); const t = ev.target; if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || mode !== 'edit') return;
-    const k = ev.key, ctl = ev.ctrlKey || ev.metaKey, st = ev.shiftKey ? 5 : ev.altKey ? 0.1 : 0.5;
-    if (ctl && k === 'z') { ev.preventDefault(); ev.shiftKey ? redoFn() : undo(); } else if (ctl && k === 'y') { ev.preventDefault(); redoFn(); }
-    else if (ctl && k === 'd') { ev.preventDefault(); dup(); } else if (ctl && k === 'a') { ev.preventDefault(); tpl.elements.forEach(e => sel.add(e.id)); drawSel(); renderProps(); }
-    else if (ctl && k === 'c') { clip = selEls().map(e => structuredClone(e)); } else if (ctl && k === 'v' && clip.length) { sel.clear(); for (const e of clip) { const c = structuredClone(e); c.id = crypto.randomUUID(); c.x = round(c.x + 5); c.y = round(c.y + 5); c.z = Math.max(...tpl.elements.map(x => x.z)) + 1; tpl.elements.push(c); sel.add(c.id); } commit(); drawEls(); renderProps(); renderLayers(); }
-    else if (k === 'Delete' || k === 'Backspace') { ev.preventDefault(); del(); } else if (k === 'Escape') { sel.clear(); drawSel(); renderProps(); }
-    else if (k === 'ArrowLeft') { ev.preventDefault(); nudge(-st, 0); } else if (k === 'ArrowRight') { ev.preventDefault(); nudge(st, 0); } else if (k === 'ArrowUp') { ev.preventDefault(); nudge(0, -st); } else if (k === 'ArrowDown') { ev.preventDefault(); nudge(0, st); }
-  };
-  addEventListener('keydown', kd);
-
-  /* ---------- خصائص ---------- */
-  const side = el('div', { className: 'dz-side' }), props = el('div', { className: 'dz-props' }), layers = el('ul', { className: 'dz-layers' });
-  const numBox = (val, set, o = {}) => { const i = el('input', { type: 'number', value: round(val ?? 0, 2), step: o.step || 0.5 }); if (o.min !== undefined) i.min = o.min; if (o.max !== undefined) i.max = o.max; i.oninput = () => { if (i.value !== '') set(Number(i.value)); }; i.onchange = commit; return i; };
-  const txtBox = (val, set, multi) => { const i = el(multi ? 'textarea' : 'input', { value: val ?? '' }); if (multi) i.rows = 4; i.oninput = () => set(i.value); i.onchange = commit; return i; };
-  const checkBox = (label, val, set) => el('label', { className: 'dz-cols' }, el('label', {}, el('input', { type: 'checkbox', checked: !!val, onchange: ev => { set(ev.target.checked); commit(); } }), ' ' + label));
-  const selBox = (opts, val, set) => { const s = el('select', {}, ...opts.map(([a, b]) => opt(a, b, a === val))); s.onchange = () => { set(s.value); commit(); }; return s; };
-  function colorCtl(val, set, allowNone) {
-    const sel = el('select', {}, ...(allowNone ? [opt('', 'بدون')] : []), ...Object.entries(THEME_LABELS).map(([k, l]) => opt('@' + k, l)), opt('custom', 'لون مخصص…')), ci = el('input', { type: 'color', value: hexOf(tpl.theme, val) });
-    sel.value = !val ? '' : val[0] === '@' ? val : 'custom'; if (!val && !allowNone) sel.value = 'custom';
-    sel.onchange = () => { set(sel.value === 'custom' ? ci.value : sel.value); ci.value = hexOf(tpl.theme, sel.value === 'custom' ? ci.value : sel.value); commit(); };
-    ci.oninput = () => { sel.value = 'custom'; set(ci.value); }; ci.onchange = commit; return el('div', { className: 'dz-colors' }, sel, ci);
-  }
-  const tokenInsert = ta => { const s = el('select', {}, opt('', 'إدراج حقل بيانات…'), ...FIELDS.map(([k, l]) => opt(k, l))); s.onchange = () => { if (!s.value) return; const t = `{${s.value}}`, a = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, a) + t + ta.value.slice(ta.selectionEnd ?? a); ta.oninput(); ta.onchange(); s.value = ''; }; return s; };
-  function colsEditor(e, defs) {
-    const wrap = el('div', { className: 'dz-cols' });
-    e.props.cols.forEach((c, i) => wrap.append(el('div', { style: 'display:flex;gap:4px;align-items:center' },
-      el('input', { type: 'checkbox', checked: c.v, onchange: ev => { c.v = ev.target.checked; refreshEl(e); commit(); } }), el('input', { value: c.l, style: 'flex:1;min-height:30px', oninput: ev => { c.l = ev.target.value; refreshEl(e); setDirty(true); }, onchange: commit }),
-      el('input', { type: 'number', value: c.w, min: 2, max: 80, title: 'العرض النسبي', oninput: ev => { c.w = Math.max(1, Number(ev.target.value) || 1); refreshEl(e); setDirty(true); }, onchange: commit }),
-      el('button', { className: 'btn light', type: 'button', textContent: '↑', onclick: () => { if (i > 0) { [e.props.cols[i - 1], e.props.cols[i]] = [e.props.cols[i], e.props.cols[i - 1]]; refreshEl(e); commit(); renderProps(); } } }),
-      el('button', { className: 'btn light', type: 'button', textContent: '↓', onclick: () => { if (i < e.props.cols.length - 1) { [e.props.cols[i + 1], e.props.cols[i]] = [e.props.cols[i], e.props.cols[i + 1]]; refreshEl(e); commit(); renderProps(); } } }))));
-    return wrap;
-  }
-  function typeProps(e) {
-    const p = e.props, out = [], re = () => refreshEl(e);
-    if (e.type === 'text') { const t = txtBox(p.text, x => { p.text = x; re(); setDirty(true); }, true); out.push(fld('النص (يدعم {الحقول})', t, tokenInsert(t)), checkBox('تصغير الخط تلقائياً ليتسع', p.fit, x => { p.fit = x; })); }
-    if (e.type === 'field') out.push(fld('الحقل', selBox(FIELDS, p.field, x => { p.field = x; if (!p.label || FIELDS.some(f => p.label === f[1] + ': ')) p.label = fieldLabel(x) + ': '; re(); renderProps(); })), fld('العنوان قبل القيمة', txtBox(p.label, x => { p.label = x; re(); setDirty(true); })));
-    if (e.type === 'logo') out.push(checkBox('اقتصاص دائري (كما في الشعار الأصلي)', p.circle, x => { p.circle = x; re(); }));
-    if (e.type === 'image') out.push(fld('رفع صورة', el('input', { type: 'file', accept: 'image/*', onchange: async ev => { const f = ev.target.files[0]; if (!f) return; try { p.src = await fileToDataUrl(f, 900, 'image/png'); re(); commit(); } catch (er) { toast(er.message); } } })), el('button', { className: 'btn light', type: 'button', textContent: 'إزالة الصورة', onclick: () => { p.src = ''; re(); commit(); } }));
-    if (e.type === 'items') out.push(colsEditor(e), checkBox('خلفيات متبادلة للأصناف', p.zebra, x => { p.zebra = x; re(); }), checkBox('إخفاء أعمدة الأسعار تلقائياً إن لم تُسعَّر الأصناف', p.autoHidePrice, x => { p.autoHidePrice = x; re(); }), checkBox('تقليص الجدول حسب عدد الأصناف (للأوراق غير المطبوعة)', p.shrink, x => { p.shrink = x; }));
-    if (e.type === 'items') {
-      const onFill = x => { p.fill = x; re(); };
-      out.push(checkBox('ملء مساحة الجدول (يتمدد ويتقلص والرأس والتذييل ثابتان)', p.fill, onFill));
-    }
-    if (e.type === 'payments') out.push(fld('العنوان', txtBox(p.title, x => { p.title = x; re(); setDirty(true); })), colsEditor(e));
-    if (e.type === 'totals') out.push(...[['net', 'الإجمالي النهائي'], ['paid', 'المدفوعات'], ['remaining', 'المتبقي'], ['credit', 'رصيد دائن (يظهر عند وجود زيادة)']].map(([k, l]) => checkBox(l, p.rows[k], x => { p.rows[k] = x; re(); })), checkBox('عرض الإجمالي بالحروف العربية', p.words, x => { p.words = x; re(); }));
-    if (e.type === 'terms') out.push(fld('العنوان', txtBox(p.title, x => { p.title = x; re(); setDirty(true); })), ...TERM_SECTIONS.map(([k, l]) => checkBox(l, p.sections.includes(k), x => { p.sections = x ? [...new Set([...p.sections, k])] : p.sections.filter(s => s !== k); re(); })), checkBox('تصغير الخط تلقائياً ليتسع', p.fit, x => { p.fit = x; }));
-    if (e.type === 'qr') { const t = txtBox(p.text, x => { p.text = x; re(); setDirty(true); }, true); out.push(fld('محتوى الرمز (يدعم {الحقول})', t, tokenInsert(t))); }
-    if (e.type === 'signature') out.push(fld('العنوان', txtBox(p.label, x => { p.label = x; re(); setDirty(true); })), fld('الشكل', selBox([['line', 'خط توقيع'], ['stamp', 'مربع ختم']], p.kind, x => { p.kind = x; re(); })));
-    if (e.type === 'pagenum') out.push(fld('الصيغة ({page} و{pages})', txtBox(p.text, x => { p.text = x; re(); setDirty(true); })));
-    return out;
-  }
-  function alignBar(els) {
-    const pg = { w: tpl.paper.w, h: pageH() }, run = fn => () => { fn(); els.forEach(refreshEl); commit(); renderProps(); }, b = (t, fn, title) => el('button', { type: 'button', textContent: t, title, onclick: run(fn) });
-    return el('div', { className: 'dz-tools' }, b('⇤ يسار', () => alignElements(els, 'left', pg)), b('↔ منتصف', () => alignElements(els, 'hcenter', pg)), b('⇥ يمين', () => alignElements(els, 'right', pg)), b('⤒ أعلى', () => alignElements(els, 'top', pg)), b('↕ وسط', () => alignElements(els, 'vmiddle', pg)), b('⤓ أسفل', () => alignElements(els, 'bottom', pg)),
-      b('توزيع أفقي', () => { if (!distribute(els, 'x')) toast('التوزيع يحتاج 3 عناصر فأكثر'); }), b('توزيع رأسي', () => { if (!distribute(els, 'y')) toast('التوزيع يحتاج 3 عناصر فأكثر'); }), b('نفس العرض', () => sameSize(els, 'w')), b('نفس الارتفاع', () => sameSize(els, 'h')),
-      b('توسيط الصفحة ↔', () => centerOnPage(els, 'x', pg)), b('توسيط الصفحة ↕', () => centerOnPage(els, 'y', pg)));
-  }
-  const orderBar = () => { const go = m => () => { reorder(tpl.elements, [...sel], m); drawEls(); commit(); renderLayers(); }; return el('div', { className: 'dz-tools' }, ...[['أمام الكل', 'front'], ['للأمام', 'up'], ['للخلف', 'down'], ['خلف الكل', 'back']].map(([t, m]) => el('button', { type: 'button', textContent: t, onclick: go(m) }))); };
-  function renderProps() {
-    props.replaceChildren(); const els = selEls();
-    if (!els.length) return templatePanel();
-    const first = els[0], s = first.style, multi = els.length > 1;
-    props.append(el('h4', { textContent: multi ? `تحديد متعدد (${els.length})` : `${TYPE_NAMES[first.type]}` }), alignBar(els), orderBar());
-    if (!multi) props.append(fld('اسم العنصر', txtBox(first.name, x => { first.name = x; setDirty(true); }, false)), checkBox('ظاهر في الطباعة', first.visible, x => { first.visible = x; refreshEl(first); renderLayers(); }),
-      el('div', { className: 'dz-row2' }, fld('الصفحات', selBox([['all', 'كل الصفحات'], ['first', 'الأولى فقط'], ['last', 'الأخيرة فقط']], first.page, x => { first.page = x; })), fld('الحركة مع الجدول', selBox([['0', 'ثابت'], ['1', 'يتحرك مع الجدول']], first.flow ? '1' : '0', x => { first.flow = x === '1'; })), ),
-      el('h4', { textContent: 'الموضع والمقاس (مم)' }), el('div', { className: 'dz-row4' }, fld('X', numBox(first.x, x => applySel(e => { e.x = x; }))), fld('Y', numBox(first.y, x => applySel(e => { e.y = x; }))), fld('عرض', numBox(first.w, x => applySel(e => { e.w = Math.max(.1, x); }), { min: .1 })), fld('ارتفاع', numBox(first.h, x => applySel(e => { e.h = Math.max(0, x); }), { min: 0 }))));
-    props.append(el('h4', { textContent: 'الخط والمحاذاة' }),
-      el('div', { className: 'dz-row2' }, fld('حجم الخط (pt)', numBox(s.fs, x => applySel(e => { e.style.fs = clamp(x, 3, 96); }), { step: .5, min: 3 })), fld('الخط', selBox(FONTS.map(f => [f, f]), s.ff, x => applySel(e => { e.style.ff = x; })))),
-      el('div', { className: 'dz-row2' }, fld('المحاذاة', selBox([['right', 'يمين'], ['center', 'وسط'], ['left', 'يسار']], s.align, x => applySel(e => { e.style.align = x; }))), fld('الاتجاه', selBox([['rtl', 'عربي RTL'], ['ltr', 'لاتيني LTR']], s.dir, x => applySel(e => { e.style.dir = x; })))),
-      el('div', { className: 'dz-row2' }, fld('المحاذاة الرأسية', selBox([['top', 'أعلى'], ['middle', 'وسط'], ['bottom', 'أسفل']], s.va, x => applySel(e => { e.style.va = x; }))), fld('تباعد الأسطر', numBox(s.lh, x => applySel(e => { e.style.lh = clamp(x, .8, 4); }), { step: .05 }))),
-      checkBox('خط عريض', s.bold, x => applySel(e => { e.style.bold = x; })), checkBox('زخرفة هندسية ذهبية على الخلفية', s.pat, x => applySel(e => { e.style.pat = x; })), fld('لون النص', colorCtl(s.color, x => applySel(e => { e.style.color = x; }), false)),
-      el('h4', { textContent: 'الخلفية والحدود' }), fld('لون الخلفية', colorCtl(s.bg, x => applySel(e => { e.style.bg = x; }), true)),
-      el('div', { className: 'dz-row2' }, fld('سمك الحد (مم)', numBox(s.bw, x => applySel(e => { e.style.bw = Math.max(0, x); }), { step: .1, min: 0 })), fld('لون الحد', colorCtl(s.bc, x => applySel(e => { e.style.bc = x; }), false))),
-      el('div', { className: 'dz-row2' }, fld('تدوير الزوايا (مم)', numBox(s.br, x => applySel(e => { e.style.br = Math.max(0, x); }), { step: .5, min: 0 })), fld('مسافة داخلية (مم)', numBox(s.pad, x => applySel(e => { e.style.pad = Math.max(0, x); }), { step: .5, min: 0 }))),
-      fld('الشفافية (0–1)', numBox(s.opacity, x => applySel(e => { e.style.opacity = clamp(x, 0, 1); }), { step: .05, min: 0, max: 1 })));
-    if (!multi) { const tp = typeProps(first); if (tp.length) props.append(el('h4', { textContent: 'خصائص ' + TYPE_NAMES[first.type] }), ...tp); }
-    props.append(el('div', { className: 'actions', style: 'margin-top:10px' }, el('button', { className: 'btn light', type: 'button', textContent: 'نسخ العنصر', onclick: dup }), el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: del })));
-  }
-  function templatePanel() {
-    const t = tpl; props.append(el('h4', { textContent: 'إعدادات القالب' }), fld('اسم القالب', txtBox(t.name, x => { t.name = x; setDirty(true); })), fld('نوع المستند', selBox(DOC_TYPES, t.docType, x => { t.docType = x; mkCtx(); drawEls(); })));
-    const pSel = el('select', {}, ...papers.map(p => opt(p.id, `${p.name}${p.roll ? '' : ` (${p.w}×${p.h})`}`, p.id === t.paper.id)), opt('custom', 'مقاس مخصص', !papers.some(p => p.id === t.paper.id)));
-    const apply = (p, orient) => { const old = { w: t.paper.w, h: t.paper.h }, sz = paperSize(p, orient); t.paper = { id: p.id, w: sz.w, h: sz.roll ? 0 : sz.h, orientation: orient, roll: sz.roll, ch: t.paper.ch || 200 }; if (Math.abs(t.bg.w - old.w) < .01) { t.bg.w = sz.w; t.bg.h = sz.h || 297; } commit(); layout(); drawEls(); renderProps(); };
-    pSel.onchange = () => { const p = papers.find(x => x.id === pSel.value); if (p) apply(p, t.paper.orientation); else { t.paper.id = 'custom'; commit(); renderProps(); } };
-    props.append(fld('مقاس الورق', pSel), fld('الاتجاه', selBox([['portrait', 'عمودي'], ['landscape', 'أفقي']], t.paper.orientation, x => { const p = papers.find(q => q.id === t.paper.id) || { id: 'custom', w: Math.min(t.paper.w, t.paper.h), h: Math.max(t.paper.w, t.paper.h) }; apply(p, x); })));
-    props.append(el('div', { className: 'dz-row2' }, fld('عرض الورق (مم)', numBox(t.paper.w, x => { t.paper.w = clamp(x, 20, 2000); t.paper.id = 'custom'; layout(); drawEls(); setDirty(true); }, { step: 1 })), t.paper.roll ? fld('ارتفاع لوحة التصميم', numBox(t.paper.ch, x => { t.paper.ch = clamp(x, 50, 2000); layout(); drawEls(); setDirty(true); }, { step: 5 })) : fld('ارتفاع الورق (مم)', numBox(t.paper.h, x => { t.paper.h = clamp(x, 20, 5000); t.paper.id = 'custom'; layout(); drawEls(); setDirty(true); }, { step: 1 }))));
-    props.append(el('h4', { textContent: 'ألوان القالب' }), ...Object.entries(THEME_LABELS).map(([k, l]) => fld(l, el('input', { type: 'color', value: t.theme[k], oninput: ev => { t.theme[k] = ev.target.value; drawEls(); setDirty(true); }, onchange: commit }))));
-    props.append(el('h4', { textContent: 'خيارات' }), fld('وحدة المقاسات في الجدول', selBox([['cm', 'سنتيمتر'], ['m', 'متر']], t.opts.sizeUnit, x => { t.opts.sizeUnit = x; drawEls(); })), checkBox('إظهار الحقول الفارغة', t.opts.showEmpty, x => { t.opts.showEmpty = x; }));
-    props.append(el('h4', { textContent: 'ورقة مطبوعة مسبقاً (خلفية إرشادية)' }),
-      fld('صورة الورقة', el('input', { type: 'file', accept: 'image/*', onchange: async ev => { const f = ev.target.files[0]; if (!f) return; try { bgData = await fileToDataUrl(f, 2200); await setBg(id, bgData); tpl.bg.has = true; tpl.bg.x = 0; tpl.bg.y = 0; tpl.bg.w = tpl.paper.w; tpl.bg.h = pageH(); showBg = true; commit(); drawEls(); renderProps(); toast('تم رفع الخلفية'); } catch (er) { toast(er.message); } } })),
-      el('div', { className: 'dz-row2' }, fld('الشفافية', numBox(t.bg.opacity, x => { t.bg.opacity = clamp(x, 0, 1); drawEls(); setDirty(true); }, { step: .05, min: 0, max: 1 })), el('button', { className: 'btn light', type: 'button', textContent: 'إزالة الخلفية', onclick: async () => { await setBg(id, null); bgData = null; tpl.bg.has = false; commit(); drawEls(); renderProps(); } })),
-      el('div', { className: 'dz-row4' }, fld('X', numBox(t.bg.x, x => { t.bg.x = x; drawEls(); setDirty(true); })), fld('Y', numBox(t.bg.y, x => { t.bg.y = x; drawEls(); setDirty(true); })), fld('عرض', numBox(t.bg.w, x => { t.bg.w = Math.max(1, x); drawEls(); setDirty(true); })), fld('ارتفاع', numBox(t.bg.h, x => { t.bg.h = Math.max(1, x); drawEls(); setDirty(true); }))),
-      checkBox('⚠ طباعة الخلفية مع المستند (لا تفعّله على الورق المطبوع مسبقاً)', t.bg.printIt, x => { t.bg.printIt = x; }));
-    props.append(el('h4', { textContent: 'إزاحة القالب (معايرة)' }), el('div', { className: 'dz-row2' }, fld('إزاحة X (مم)', numBox(t.calib.dx, x => { t.calib.dx = clamp(x, -50, 50); setDirty(true); }, { step: .1 })), fld('إزاحة Y (مم)', numBox(t.calib.dy, x => { t.calib.dy = clamp(x, -50, 50); setDirty(true); }, { step: .1 }))));
-  }
-  function renderLayers() {
-    layers.replaceChildren(...[...tpl.elements].sort((a, b) => b.z - a.z).map(e => { const li = el('li', { className: (sel.has(e.id) ? 'on ' : '') + (e.visible ? '' : 'off') }, el('span', { textContent: e.visible ? '👁' : '—', onclick: ev => { ev.stopPropagation(); e.visible = !e.visible; commit(); refreshEl(e); renderLayers(); }, title: 'إظهار/إخفاء' }), el('span', { textContent: e.name, style: 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' })); li.onclick = ev => { if (ev.shiftKey) sel.has(e.id) ? sel.delete(e.id) : sel.add(e.id); else { sel.clear(); sel.add(e.id); } drawSel(); renderProps(); renderLayers(); }; return li; }));
-  }
-
-  /* ---------- الشريط العلوي والمعاينة ---------- */
-  const profSel = el('select', {}, ...profiles.map(p => opt(p.id, p.name, p.id === profileId))); profSel.onchange = () => { profileId = profSel.value; if (mode === 'preview') drawPreview(); };
-  const dataSel = el('select', {}, opt('sample', 'بيانات تجريبية'), ...[...invList].filter(i => i.status === 'active').sort((a, b) => (b.invoiceDate || '').localeCompare(a.invoiceDate || '')).slice(0, 40).map(i => opt(i.id, `${custName[i.customerId] || '—'} — ${formatDate(i.invoiceDate)}`)));
-  dataSel.onchange = async () => { try { if (dataSel.value === 'sample') data = sampleDoc(); else { const inv = await get('invoices', dataSel.value), [c, items, payments] = await Promise.all([get('customers', inv.customerId), getByIndex('invoiceItems', 'invoiceId', inv.id), getByIndex('payments', 'invoiceId', inv.id)]); items.sort((a, b) => a.lineNo - b.lineNo); data = { customer: c, invoice: inv, items, payments }; } mkCtx(); fullRedraw(); } catch (e) { toast(e.message); } };
-  const profile = () => profiles.find(p => p.id === profileId), calibNow = () => { const pr = profile(); return { cal: getCalib(pr, tpl.paper.id), fs: pr?.fontScale || 100 }; };
-  const buildDoc = () => { const { cal, fs } = calibNow(); return renderDocument(tpl, ctx, { calib: cal, fontScale: fs, bgData, showBg }); };
-  const pvStage = el('div', { className: 'pv-stage', style: 'display:none' });
-  function drawPreview() { try { const d = buildDoc(); pvStage.replaceChildren(el('div', { className: 'dz-status', textContent: `${d.count} صفحة — مقاس الورق ${d.paper.w} × ${round(d.paper.h, 1)} مم` , style: 'margin-bottom:8px;direction:rtl'}), ...d.pages.map(p => scaledSheet(p, zoom, d.paper))); } catch (e) { pvStage.textContent = e.message; } }
-  function fullRedraw() { layout(); drawEls(); renderLayers(); renderProps(); if (mode === 'preview') drawPreview(); }
-  const setMode = m => { mode = m; stage.style.display = m === 'edit' ? '' : 'none'; pvStage.style.display = m === 'edit' ? 'none' : ''; modeBtn.textContent = m === 'edit' ? '👁 معاينة الصفحات' : '✎ العودة للتحرير'; if (m === 'preview') drawPreview(); };
-  const setZoom = z => { zoom = clamp(round(z, 2), 0.3, 4); zoomLbl.textContent = Math.round(zoom * 100) + '%'; layout(); if (mode === 'preview') drawPreview(); };
-  const zoomLbl = el('span', { textContent: '100%', style: 'min-width:44px;text-align:center;font-weight:700' }), modeBtn = el('button', { className: 'btn light', type: 'button', textContent: '👁 معاينة الصفحات', onclick: () => setMode(mode === 'edit' ? 'preview' : 'edit') });
-  const save = async () => { try { tpl.bg.has = !!bgData; const s = await saveTemplate(tpl); tpl = structuredClone(s); hist.length = 0; hist.push(snapshot()); setDirty(false); toast('تم حفظ القالب'); } catch (e) { toast(e.message); } };
-  const doPrint = () => { try { const d = buildDoc(); printPages(d.pages, d.paper, { copies: profile()?.copies || 1, title: tpl.name }); } catch (e) { toast(e.message); } };
-  const top = el('div', { className: 'dz-top' },
-    el('button', { className: 'btn', type: 'button', textContent: '💾 حفظ', onclick: save }), status, el('span', { style: 'flex:1' }),
-    el('button', { className: 'btn light', type: 'button', textContent: '↶', title: 'تراجع', onclick: undo }), el('button', { className: 'btn light', type: 'button', textContent: '↷', title: 'إعادة', onclick: redoFn }),
-    el('button', { className: 'btn light', type: 'button', textContent: '−', onclick: () => setZoom(zoom - .1) }), zoomLbl, el('button', { className: 'btn light', type: 'button', textContent: '+', onclick: () => setZoom(zoom + .1) }), el('button', { className: 'btn light', type: 'button', textContent: 'ملاءمة', onclick: () => setZoom(clamp((stage.clientWidth - 60) / (tpl.paper.w * PX_PER_MM), .3, 3)) }),
-    fld('الشبكة', selBox([['1', '1 مم'], ['0.5', '0.5 مم'], ['5', '5 مم'], ['0', 'بلا التقاط']], String(snapStep), x => { snapStep = Number(x); })), el('label', { className: 'dz-cols' }, el('label', {}, el('input', { type: 'checkbox', checked: true, onchange: ev => { showGrid = ev.target.checked; layout(); } }), ' شبكة')), el('label', { className: 'dz-cols' }, el('label', {}, el('input', { type: 'checkbox', checked: true, onchange: ev => { showBg = ev.target.checked; drawEls(); if (mode === 'preview') drawPreview(); } }), ' الخلفية')),
-    fld('بيانات المعاينة', dataSel), fld('الطابعة (للمعايرة)', profSel), modeBtn, el('button', { className: 'btn light', type: 'button', textContent: '🖨 طباعة تجريبية', onclick: doPrint }),
-    el('button', { className: 'btn light', type: 'button', textContent: 'طباعة صفحة معايرة', onclick: () => { try { const pg = calibrationPage({ w: tpl.paper.w, h: pageH() }); printPages([pg], { w: tpl.paper.w, h: pageH() }, { title: 'صفحة معايرة' }); } catch (e) { toast(e.message); } } }),
-    el('button', { className: 'btn light', type: 'button', textContent: 'تصدير القالب', onclick: async () => { download(`${tpl.name}.template.json`, await exportTemplateJSON(id)); } }),
-    found.builtin ? el('button', { className: 'btn light', type: 'button', textContent: 'استعادة التصميم الأصلي', onclick: async () => { if (!(await confirmDialog({ title: 'استعادة التصميم الأصلي', message: 'سيُستبدل تصميم هذا القالب بالتصميم الأصلي (تُفقد تعديلاتك عليه).', confirmText: 'استعادة', danger: true }))) return; await restoreBuiltin(id); tpl = structuredClone(await getTemplate(id)); bgData = null; sel.clear(); hist.length = 0; hist.push(snapshot()); setDirty(false); fullRedraw(); toast('تمت استعادة القالب الأصلي'); } }) : '');
-  const pal = [['text', 'نص ثابت'], ['logo', 'الشعار'], ['image', 'صورة'], ['items', 'جدول الأصناف'], ['payments', 'سجل الدفعات'], ['totals', 'الإجماليات'], ['terms', 'الشروط'], ['line', 'خط فاصل'], ['rect', 'مستطيل / خلفية'], ['qr', 'QR Code'], ['signature', 'توقيع / ختم'], ['pagenum', 'ترقيم الصفحات']];
-  const fieldAdd = el('select', {}, opt('', 'إضافة حقل بيانات…'), ...FIELDS.map(([k, l]) => opt(k, l))); fieldAdd.onchange = () => { if (!fieldAdd.value) return; addEl('field', { name: fieldLabel(fieldAdd.value), props: { field: fieldAdd.value, label: fieldLabel(fieldAdd.value) + ': ' } }); fieldAdd.value = ''; };
-  side.append(el('h4', { textContent: 'إضافة عنصر' }), el('div', { className: 'dz-pal' }, ...pal.map(([t, l]) => el('button', { type: 'button', textContent: l, onclick: () => { if (t === 'items' && tpl.elements.some(e => e.type === 'items')) return toast('القالب يحتوي جدول أصناف بالفعل'); addEl(t); } }))), fld('', fieldAdd),
-    el('div', { className: 'dz-pal', style: 'margin-top:6px' }, el('button', { type: 'button', textContent: 'تاريخ', onclick: () => addEl('field', { name: 'التاريخ', props: { field: 'invoice.date', label: 'التاريخ: ' } }) }), el('button', { type: 'button', textContent: 'رقم المستند', onclick: () => addEl('field', { name: 'رقم المستند', props: { field: 'doc.no', label: 'رقم المستند: ' } }) })),
-    el('h4', { textContent: 'الطبقات' }), layers);
-  v.replaceChildren(top, el('div', { className: 'dz' }, props, el('div', {}, stage, pvStage), side));
-  setDirty(false); layout(); drawEls(); renderLayers(); renderProps();
-  setTimeout(() => setZoom(clamp((stage.clientWidth - 60) / (tpl.paper.w * PX_PER_MM), .3, 3)), 30);
-  addEventListener('hashchange', () => { v.classList.remove('dz-view'); removeEventListener('keydown', kd); onbeforeunload = null; }, { once: true });
-}
-
-return {renderDesigner};
-})();
 __m["features/printing/feature"] = (() => {
 const {renderPrint} = __m["features/printing/printView"];
-const {renderTemplates} = __m["features/printing/templateAdmin"];
-const {renderPrinters} = __m["features/printing/printerAdmin"];
-const {renderDesigner} = __m["features/printing/designer"];
 
 const printingFeature = {
   id: 'printing',
   routes: [
-    { path: '/print', title: 'الطباعة بالقوالب', render: renderPrint, navPath: '/print/templates' },
-    { path: '/print/templates', title: 'قوالب الطباعة', render: renderTemplates },
-    { path: '/print/designer', title: 'مصمم قوالب الطباعة', render: renderDesigner, navPath: '/print/templates' },
-    { path: '/print/printers', title: 'الطابعات ومقاسات الورق', render: renderPrinters },
-  ],
-  navSub: [
-    { parent: 'settings', label: 'قوالب الطباعة', path: '/print/templates', order: 30 },
-    { parent: 'settings', label: 'الطابعات ومقاسات الورق', path: '/print/printers', order: 40 },
+    { path: '/print', title: 'الطباعة بالقوالب', render: renderPrint, navPath: '/invoices' },
   ],
 };
 
@@ -6151,19 +5527,6 @@ const actionButton = (text, onclick, { light = false, disabled = false } = {}) =
   el('button', { className: light ? 'btn light' : 'btn', type: 'button', textContent: text, onclick, disabled });
 
 return {settingsCard, actionButton};
-})();
-__m["features/settings/sections/printLinksSection"] = (() => {
-const {el} = __m["core/dom"];
-const {settingsCard} = __m["features/settings/sections/card"];
-
-/** روابط سريعة لشاشتي الطباعة (القوالب، والطابعات ومقاسات الورق) من داخل الإعدادات. */
-function printLinksSection() {
-  return settingsCard('الطباعة: القوالب والطابعات', el('div', { className: 'actions' },
-    el('a', { className: 'btn', href: '#/print/templates', textContent: 'قوالب الطباعة' }),
-    el('a', { className: 'btn', href: '#/print/printers', textContent: 'الطابعات ومقاسات الورق' })));
-}
-
-return {printLinksSection};
 })();
 __m["features/settings/sections/backupSection"] = (() => {
 const {alertDialog} = __m["ui/dialog"];
@@ -6639,7 +6002,6 @@ __m["features/settings/settings"] = (() => {
 // شاشة الإعدادات: قائمة أقسام مستقلة. لإضافة قسم جديد اكتب ملفاً في sections/ وأضفه إلى SECTIONS.
 const {el} = __m["core/dom"];
 const {createBackupSession, createNotice} = __m["features/settings/backupSession"];
-const {printLinksSection} = __m["features/settings/sections/printLinksSection"];
 const {backupSection} = __m["features/settings/sections/backupSection"];
 const {folderBackupSection} = __m["features/settings/sections/folderBackupSection"];
 const {printLayoutSection} = __m["features/settings/sections/printLayoutSection"];
@@ -6650,7 +6012,7 @@ const {storageSection} = __m["features/settings/sections/storageSection"];
 
 /** كل قسم دالة (ctx) ← عقدة أو مصفوفة عقد، بالترتيب الظاهر في الشاشة. ctx = { notice, session }. */
 const SECTIONS = [
-  printLinksSection, backupSection, folderBackupSection, printLayoutSection,
+  backupSection, folderBackupSection, printLayoutSection,
   sheetDesignSection, printOptionsSection, priceClauseSection, storageSection,
 ];
 
@@ -6834,6 +6196,37 @@ const expensesFeature = {
 
 return {expensesFeature};
 })();
+__m["ui/fab"] = (() => {
+// زر إضافة عائم أسفل الشاشة (يصل إليه الإبهام). watch = عنصر: يظهر الزر فقط ما دام هذا العنصر ظاهراً في الشاشة.
+const {el} = __m["core/dom"];
+
+function mountFab(host, { watch = null } = {}) {
+  const txt = el('span', { className: 'fab-txt' });
+  const btn = el('button', { className: 'fab no-print', type: 'button' }, el('span', { className: 'fab-plus', textContent: '＋' }), txt);
+  host.append(btn);
+  let io = null;
+  if (watch && 'IntersectionObserver' in window) {
+    btn.hidden = true;
+    io = new IntersectionObserver(([e]) => { btn.hidden = !e.isIntersecting; });
+    io.observe(watch);
+  }
+  return {
+    btn,
+    set(label, onclick) { txt.textContent = label; btn.setAttribute('aria-label', label); btn.onclick = onclick; },
+    remove() { io?.disconnect(); btn.remove(); },
+  };
+}
+
+/** ينقل الشاشة إلى حقل داخل root ويفعّل الكتابة فيه. */
+function focusIn(root, selector) {
+  const target = root.querySelector(selector);
+  if (!target) return;
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  setTimeout(() => target.focus({ preventScroll: true }), 280);
+}
+
+return {mountFab, focusIn};
+})();
 __m["features/merchants/merchantsPage"] = (() => {
 // صفحة التجار: ملف لكل تاجر، وفواتيره (نفس بنود العفش وجدول الفاتورة) تُطبع بلا ترويسة ولا تذييل.
 const {el} = __m["core/dom"];
@@ -6845,7 +6238,8 @@ const {itemsSum, merchantAccount, merchantInvoiceKey, merchantInvoiceTotals, mer
 const {toLatinDigits} = __m["core/validators"];
 const {lab} = __m["ui/controls"];
 const {toast, toastUndo} = __m["ui/ui"];
-const {focusIn, mountFab} = __m["ui/fab"];
+const {mountFab} = __m["ui/fab"];
+const {emptyState} = __m["ui/emptyState"];
 const {navigate} = __m["shell/router"];
 const {createItemBuilder} = __m["features/invoices/editor/itemBuilder"];
 const {itemsTable} = __m["features/invoices/editor/itemsTable"];
@@ -6991,7 +6385,7 @@ function merchantFile(merchant, invoices, merchants) {
     return [formatDate(inv.date), inv.items.length, formatEGP(t.total), formatEGP(t.paid), formatEGP(t.remaining),
       link(`#/merchants?m=${merchant.id}&i=${inv.id}`, 'فتح')];
   });
-  const empty = el('div', { className: 'empty', textContent: 'لا توجد فواتير لهذا التاجر.' });
+  const empty = emptyState({ title: 'لا توجد فواتير لهذا التاجر', text: 'سجّل أول فاتورة من هذا التاجر ليظهر حسابه هنا.', action: 'فاتورة جديدة', href: `#/merchants?m=${merchant.id}&new=1` });
   return [
     el('div', { className: 'card inv-bar' },
       el('div', { className: 'inv-info' }, el('h2', { className: 'pname', textContent: merchant.name }),
@@ -7118,7 +6512,6 @@ async function renderMerchants(view, params) {
     const draft = pendingMerchant(params, merchants);
     if (draft) return view.append(...(await newInvoice(draft, true)));
     view.append(...merchantsList({ merchants, invoices }));
-    mountFab(view).set('تاجر جديد', () => focusIn(view, 'input[list="merchant-names"]'));
     return undefined;
   }
   const inv = invoices.find((i) => i.id === params.get('i') && i.merchantId === merchant.id);
@@ -7150,14 +6543,13 @@ __m["shell/registry"] = (() => {
 const {financeFeature} = __m["features/finance/feature"];
 const {customersFeature} = __m["features/customers/feature"];
 const {invoicesFeature} = __m["features/invoices/feature"];
-const {catalogFeature} = __m["features/catalog/feature"];
 const {printingFeature} = __m["features/printing/feature"];
 const {settingsFeature} = __m["features/settings/feature"];
 const {expensesFeature} = __m["features/expenses/feature"];
 const {merchantsFeature} = __m["features/merchants/feature"];
 
 const FEATURES = [
-  financeFeature, invoicesFeature, customersFeature, merchantsFeature, expensesFeature, catalogFeature, printingFeature, settingsFeature,
+  financeFeature, invoicesFeature, customersFeature, merchantsFeature, expensesFeature, printingFeature, settingsFeature,
 ];
 
 return {FEATURES};
@@ -7272,7 +6664,6 @@ function initChrome() {
   };
   document.getElementById('shade').onclick = () => body.classList.remove('open');
   document.getElementById('gsearch').onclick = () => openPalette();
-  document.getElementById('qcollect').onclick = () => openPalette('collect');
   initShortcuts();
 }
 
@@ -8083,7 +7474,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = '7d8b3505f2b1';
+const BUILD_ID = '41337bb53db7';
 
 return {BUILD_ID};
 })();

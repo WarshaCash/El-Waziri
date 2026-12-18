@@ -622,7 +622,6 @@ html.dlg-open{overflow:hidden}
 /* ===== بلاطات الرئيسية بأيقونات ===== */
 .tile{flex-direction:row;align-items:center;gap:12px}
 .tile .ic{flex:none;width:26px;height:26px;stroke:var(--gold-2);fill:none;stroke-width:1.8}
-@media(min-width:801px){.tile.dup{display:none}}
 
 /* ===== بطاقة حسابات النجارين ===== */
 .cp-add{align-items:center}
@@ -734,3 +733,58 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0
 :root[data-theme="dark"] .btn.light{border-color:#3C5575}
 :root[data-theme="dark"]{--line:#34506F;--line-soft:#2F4B6E}
 }
+.card form.cp-add:not(.row)>*+*{margin-top:0}
+/* ===== v31: بطاقات قابلة للطي (عنوان + ملخص + سهم) ===== */
+.card.fold>h3.fold-h{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+.card.fold>h3.fold-h:focus-visible{outline:2px solid var(--gold);outline-offset:3px;border-radius:6px}
+.fold-title{flex:none}
+.fold-sum{display:none;flex:1;min-width:0;font-size:.8rem;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card.folded .fold-sum:not(:empty){display:block}
+.fold-h .ic{flex:none;margin-inline-start:auto;width:22px;height:22px;fill:none;stroke:var(--head);stroke-width:2.4;transition:transform .2s ease}
+.card.folded>h3.fold-h .ic{transform:rotate(90deg)}
+.card.folded>:not(h3){display:none!important}
+.card.folded>h3.fold-h{margin-bottom:0}
+/* ===== v31: أزرار الصفوف الخفيفة وصفوف قابلة للضغط ===== */
+.btn.ghost,button.btn.ghost{background:transparent;color:var(--head);border:1.5px solid var(--gold);box-shadow:none}
+.btn.ghost:hover{background:var(--ivory);filter:none}
+tr.row-link{cursor:pointer}
+/* جداول الرئيسية المدمجة (أعلى المديونيات / آخر الفواتير): صف = بطاقة صغيرة في كل المقاسات، فلا تظهر أشرطة تمرير في الأعمدة الضيقة */
+table.tbl-mini{display:block;width:100%;border:0}
+table.tbl-mini thead{display:none}
+table.tbl-mini tbody{display:block}
+table.tbl-mini tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name act" "amt act";align-items:center;gap:2px 12px;padding:10px 12px;margin:0 0 8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+table.tbl-mini tbody tr:has(.c-date){grid-template-areas:"name amt" "date act"}
+table.tbl-mini tbody tr:last-child{margin-bottom:0}
+table.tbl-mini tbody tr.row-link:hover{background:var(--surface-2)}
+table.tbl-mini tbody td{display:block;min-width:0;padding:0;border:0;text-align:start;white-space:normal;overflow-wrap:anywhere}
+table.tbl-mini td.c-name{grid-area:name;font-weight:700;color:var(--head)}
+table.tbl-mini td.c-amt{grid-area:amt;white-space:nowrap;font-weight:700;color:var(--head)}
+table.tbl-mini td.c-date{grid-area:date;white-space:nowrap;color:var(--muted);font-size:.8rem}
+table.tbl-mini td.c-act{grid-area:act;justify-self:end}
+table.tbl-mini tbody tr:has(.c-date) td.c-amt{text-align:end}
+table.tbl-mini td.c-act .btn{min-height:36px;padding:6px 16px}
+/* ===== v31: هرم الرئيسية: الإجمالي المستحق أبرز رقم، وبلاطتا الإجراء بلون مختلف ===== */
+.kpi.hero{grid-column:span 2;background:linear-gradient(135deg,var(--navy),var(--navy-3));border:0;border-top:4px solid var(--gold)}
+.kpi.hero span{color:var(--gold-2);font-size:.95rem}
+.kpi.hero b{color:#fff;font-size:2.2rem}
+.tile.act{background:linear-gradient(180deg,var(--gold-2),var(--gold));border-bottom-color:var(--gold-3)}
+.tile.act b{color:var(--navy-2)}
+.tile.act .ic{stroke:var(--navy-2)}
+/* ===== v31: حالة فارغة بإجراء ===== */
+.empty-state{display:flex;flex-direction:column;align-items:center;gap:8px;padding:26px 16px;text-align:center}
+.empty-state .ic{width:44px;height:44px;fill:none;stroke:var(--gold-3);stroke-width:1.6}
+.empty-state b{color:var(--head);font-size:1.05rem}
+.empty-state p{margin:0;color:var(--muted);font-size:.92rem}
+.empty-state .btn{margin-top:6px}
+/* ===== v31: هيكل تحميل يظهر بعد 150ms فقط (فلا يومض مع الصفحات السريعة) ===== */
+#view.loading::before,#view.loading::after{content:'';display:block;border-radius:14px;opacity:0;background:linear-gradient(90deg,var(--surface-2) 25%,var(--surface-3) 37%,var(--surface-2) 63%);background-size:400% 100%;animation:sk-in .2s ease .15s forwards,sk-move 1.4s ease infinite}
+#view.loading::before{height:84px;margin-bottom:16px}
+#view.loading::after{height:260px}
+@keyframes sk-in{to{opacity:1}}
+@keyframes sk-move{0%{background-position:100% 0}100%{background-position:0 0}}
+@media(prefers-reduced-motion:reduce){#view.loading::before,#view.loading::after{animation:sk-in .2s ease .15s forwards}}
+/* شاشة التحميل والدخول: اللوجو مباشرة على الخلفية الكحلية بلا بطاقة بيضاء حوله */
+.gate-card{background:transparent;border:0;box-shadow:none;padding:12px}
+.gate-card h2{color:#fff}
+.gate-card .gate-sub{color:var(--gold-2)}
+.gate-card .err{color:#FFB4AB}

@@ -12,10 +12,9 @@ import {
 } from '../../domain/carpenters.js';
 import { toast, toastUndo } from '../../ui/ui.js';
 import { navigate } from '../../shell/router.js';
-import { focusIn, mountFab } from '../../ui/fab.js';
+import { foldHead, bindFold } from '../../ui/fold.js';
 
 let selectedId = null; // النجار المفتوح حسابه (null = القائمة)
-let fab = null; // الزر العائم: يظهر ما دامت بطاقة النجارين في الشاشة، ويتبدّل بين «نجار جديد» و«تسديد»
 const memory = { piece: '', drafts: {} }; // آخر عفش اختير + ما كُتب في السطور ولم يُسجَّل بعد (يبقى بعد تحديث البطاقة)
 
 const piastres = (input) => { try { return parsePiastres(input.value); } catch { return 0; } };
@@ -81,7 +80,7 @@ function listView(root, carpenters, expenses, run) {
     toast(`تمت إضافة النجار ${carpenter.name} ✓`);
   });
   const add = el('form', { className: 'cp-add', onsubmit: (e) => { e.preventDefault(); addCarpenter(); } },
-    nameInput, el('button', { className: 'btn light', textContent: '＋ نجار' }));
+    nameInput, el('button', { className: 'btn', textContent: '＋ نجار' }));
   const date = field('cp-d', { type: 'date', value: localToday(), title: 'تاريخ الدفعة' });
   const dateBox = el('div', { className: 'cp-date' }, el('span', { textContent: 'تاريخ الدفعة:' }), date);
   const head = el('div', { className: 'cp-tabs' }, dateBox, add);
@@ -287,16 +286,20 @@ async function draw(root, jump = false) {
     try { await task(...args); await after(); } catch (e) { error.textContent = e.message; }
   };
   const body = open ? accountView(root, open, expenses, customParts, run) : listView(root, carpenters, expenses, run);
-  root.replaceChildren(el('h3', { textContent: 'حسابات النجارين' }), error, ...body);
+  const foldKey = root.dataset.fold; // في الرئيسية فقط: البطاقة قابلة للطي
+  const head = foldKey ? foldHead('حسابات النجارين') : el('h3', { textContent: 'حسابات النجارين' });
+  root.replaceChildren(head, error, ...body);
+  if (foldKey) {
+    const due = carpenters.reduce((sum, c) => sum + carpenterAccount(c, expenses).remaining, 0);
+    bindFold(root, head, foldKey).setSummary(carpenters.length ? `${carpenters.length} نجار · مستحق ${money(due)}` : 'لا يوجد نجارون');
+  }
   if (jump) root.scrollIntoView({ block: 'start' });
-  const view = document.getElementById('view');
-  if ((!fab || !fab.btn.isConnected) && view) fab = mountFab(view, { watch: root });
-  fab?.set(open ? 'تسديد' : 'نجار جديد', () => focusIn(root, open ? '.cp-row:not(.cp-form) .cp-m' : '.cp-add .cp-name'));
 }
 
 /** بطاقة حسابات النجارين (تُحدّث نفسها دون إعادة تحميل الصفحة). */
-export async function carpentersPanel() {
+export async function carpentersPanel({ foldKey = '' } = {}) {
   const root = el('div', { className: 'card no-print cp' });
+  if (foldKey) root.dataset.fold = foldKey;
   await draw(root);
   return root;
 }

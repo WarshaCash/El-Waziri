@@ -85,6 +85,8 @@ async function renderCurrent() {
   document.getElementById('title').textContent = found.title;
   const view = document.getElementById('view');
   view.replaceChildren();
+  view.classList.add('loading');
+  view.setAttribute('aria-busy', 'true');
   try {
     await found.render(view, new URLSearchParams(query || ''));
   } catch (error) {
@@ -92,6 +94,9 @@ async function renderCurrent() {
     p.className = 'err';
     p.textContent = error.message;
     view.append(p);
+  } finally {
+    view.classList.remove('loading');
+    view.removeAttribute('aria-busy');
   }
   document.body.classList.remove('open');
 }

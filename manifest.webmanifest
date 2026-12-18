@@ -1,6 +1,6 @@
 {
-  "name": "معرض و ورشة أولاد الحاج حمادة نافع وزيري",
-  "short_name": "ورشة وزيري",
+  "name": "معرض الوزيري",
+  "short_name": "معرض الوزيري",
   "description": "إدارة الفواتير والعملاء والحسابات والخزينة",
   "lang": "ar",
   "dir": "rtl",
@@ -11,12 +11,31 @@
   "background_color": "#0B2A4A",
   "theme_color": "#0B2A4A",
   "icons": [
-    { "src": "assets/pwa/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "assets/pwa/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "assets/pwa/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "assets/pwa/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/pwa/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/pwa/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "فاتورة جديدة", "url": "./#/invoices/new" },
-    { "name": "العملاء", "url": "./#/customers" }
+    {
+      "name": "فاتورة جديدة",
+      "url": "./#/invoices/new"
+    },
+    {
+      "name": "العملاء",
+      "url": "./#/customers"
+    }
   ]
 }

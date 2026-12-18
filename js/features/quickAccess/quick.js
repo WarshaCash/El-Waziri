@@ -21,7 +21,7 @@ export const isSettled = (d, c) => { const { inv, balance } = custData(d, c); re
 export const balText = b => b > 0 ? `مستحق ${formatEGP(b)}` : b < 0 ? `رصيد دائن ${formatEGP(-b)}` : 'لا مستحقات';
 const today = () => new Date().toISOString().slice(0, 10);
 const lab = (t, i) => el('label', { className: 'f' }, t + ' ', i);
-const PAGES = [['إنشاء فاتورة جديدة', '/invoices/new'], ['فاتورة استثنائية', '/invoices/exceptional'], ['جميع الفواتير', '/invoices'], ['العملاء', '/customers'], ['الأرشيف', '/archive'], ['الحسابات', '/accounts'], ['الخزينة والمصروفات', '/treasury'], ['التقارير', '/reports'], ['الأقسام والاستايلات', '/catalog'], ['الإعدادات والنسخ الاحتياطي', '/settings']];
+const PAGES = [['إنشاء فاتورة جديدة', '/invoices/new'], ['فاتورة استثنائية', '/invoices/exceptional'], ['جميع الفواتير', '/invoices'], ['العملاء', '/customers'], ['الأرشيف', '/archive'], ['الحسابات', '/accounts'], ['الخزينة والمصروفات', '/treasury'], ['التقارير', '/reports'], ['الإعدادات والنسخ الاحتياطي', '/settings']];
 
 /** بحث سريع: عميل بالاسم/الهاتف أو شاشة. mode=collect يجعل Enter يفتح التحصيل مباشرة. */
 export async function openPalette(mode = 'search') {
