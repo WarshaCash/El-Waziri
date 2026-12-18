@@ -4054,23 +4054,26 @@ function invoiceMessage({ customer, invoice, totals, business }) {
 const canShareFile = (file) => typeof navigator.canShare === 'function' && typeof navigator.share === 'function'
   && navigator.canShare({ files: [file] });
 
+/** يجهّز ملف PDF للفاتورة الكاملة ونص الرسالة (عملية بطيئة على الهاتف، لذلك تُنفَّذ مسبقاً قبل الضغط). */
+async function prepareInvoicePdf(data, clause) {
+  const { customer, invoice } = data;
+  const totals = invoiceTotals(data.items, data.payments, invoice);
+  const business = businessNameFrom(await getKV('settings', 'printBiz', null));
+  const bytes = await invoicePdfBytes(data, clause);
+  const name = `فاتورة ${safeName(customer?.name || 'عميل')}.pdf`;
+  return { bytes, name, text: invoiceMessage({ customer, invoice, totals, business }) };
+}
+
 /**
- * يجهّز PDF الفاتورة ويشاركه. النتيجة:
+ * يشارك PDF الفاتورة الكاملة. النتيجة:
  *  - { how: 'shared' } فُتحت نافذة المشاركة، أو { how: 'cancelled' } أغلقها المستخدم.
- *  - { how: 'needs-tap', ready } انتهت مهلة لمسة المستخدم أثناء تجهيز الملف (يحدث على بعض الأجهزة):
- *    الملف جاهز، ويُمرَّر ready في الضغطة التالية فيُشارك فوراً.
+ *  - { how: 'needs-tap', ready } انتهت مهلة لمسة المستخدم أثناء تجهيز الملف: الملف جاهز ويُمرَّر ready في الضغطة التالية.
  *  - { how: 'download', name, link } لا تدعم المنصة مشاركة الملفات: نُزِّل الملف ويُفتح واتساب عبر link.
+ * مهم: عند تمرير ready يُستدعى navigator.share بشكل متزامن داخل الضغطة (شرط المتصفحات لفتح نافذة المشاركة).
  */
 async function shareInvoicePdf(data, clause, ready = null) {
-  const { customer, invoice } = data;
-  let prepared = ready;
-  if (!prepared) {
-    const totals = invoiceTotals(data.items, data.payments, invoice);
-    const business = businessNameFrom(await getKV('settings', 'printBiz', null));
-    const bytes = await invoicePdfBytes(data, clause);
-    const name = `فاتورة ${safeName(customer?.name || 'عميل')}.pdf`;
-    prepared = { bytes, name, text: invoiceMessage({ customer, invoice, totals, business }) };
-  }
+  const { customer } = data;
+  const prepared = ready || await prepareInvoicePdf(data, clause);
   const { bytes, name, text } = prepared;
   const file = new File([bytes], name, { type: 'application/pdf' });
   if (canShareFile(file)) {
@@ -4087,7 +4090,7 @@ async function shareInvoicePdf(data, clause, ready = null) {
   return { how: 'download', name, link: whatsappLink(whatsappNumber(customer?.phone), text) };
 }
 
-return {whatsappNumber, whatsappLink, invoiceMessage, shareInvoicePdf};
+return {whatsappNumber, whatsappLink, invoiceMessage, prepareInvoicePdf, shareInvoicePdf};
 })();
 __m["features/invoices/invoiceView"] = (() => {
 // شاشة عرض فاتورة واحدة (الدفعات والطباعة).
@@ -4104,7 +4107,7 @@ const {getBackupFolder, printAs, savePdfCopy} = __m["features/archive/archive"];
 const {openCollect} = __m["features/quickAccess/quick"];
 const {clause} = __m["features/invoices/invoiceDefaults"];
 const {getLayout, sheet} = __m["features/invoices/sheet"];
-const {shareInvoicePdf} = __m["features/invoices/whatsappShare"];
+const {prepareInvoicePdf, shareInvoicePdf} = __m["features/invoices/whatsappShare"];
 
 async function renderInvoice(v, params) {
   const id = params.get('id'), inv = await get('invoices', id); if (!inv) throw new Error('الفاتورة غير موجودة');
@@ -4130,27 +4133,34 @@ async function renderInvoice(v, params) {
       printAs(customer?.name || 'فاتورة');
     } catch (x) { err.textContent = 'تعذّر حفظ سجل الطباعة: ' + x.message; }
   } });
-  // مشاركة PDF على واتساب (ملف الفاتورة الكاملة)
-  let waReady = null;
+  // مشاركة PDF (الفاتورة الكاملة) على واتساب.
+  // الملف يُجهَّز في الخلفية فور فتح الفاتورة، فيُفتح واتساب/نافذة المشاركة مباشرة عند الضغط (المتصفح يشترط ذلك داخل الضغطة نفسها).
+  let waReady = null, waPreparing = true;
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
   const waStatus = el('div', { className: 'wa-status no-print' });
   waStatus.setAttribute('role', 'status');
   const waText = el('span', { textContent: 'مشاركة واتساب' });
-  const waBtn = el('button', { className: 'btn wa', type: 'button', title: 'إرسال الفاتورة كملف PDF على واتساب' },
+  const waBtn = el('button', { className: 'btn wa', type: 'button', title: 'إرسال الفاتورة الكاملة كملف PDF على واتساب' },
     el('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: 18, height: 18 }), waText);
   const waBusy = (busy) => {
-    waBtn.disabled = busy;
-    waText.textContent = busy ? 'جارٍ تجهيز PDF…' : waReady ? 'اضغط لإرسال الملف' : 'مشاركة واتساب';
+    waBtn.disabled = busy || waPreparing;
+    waText.textContent = busy ? 'جارٍ فتح واتساب…' : waPreparing ? 'جارٍ تجهيز الفاتورة…' : 'مشاركة واتساب';
   };
+  waBusy(false);
+  setTimeout(() => {
+    prepareInvoicePdf(current, cl).then(p => { waReady = p; }).catch(() => {}).finally(() => { waPreparing = false; waBusy(false); });
+  }, 400);
   waBtn.onclick = async () => {
     err.textContent = ''; waStatus.replaceChildren(); waBusy(true);
     try {
+      // استدعاء متزامن: لا await قبل navigator.share عندما يكون الملف جاهزاً
       const r = await shareInvoicePdf(current, cl, waReady);
-      waReady = r.how === 'needs-tap' ? r.ready : null;
-      if (r.how === 'needs-tap') toast('الملف جاهز — اضغط الزر مرة أخرى لإرساله');
+      if (r.how === 'needs-tap') { waReady = r.ready; toast('الملف جاهز — اضغط الزر مرة أخرى لإرساله'); }
       if (r.how === 'download') {
         waStatus.append(el('b', {}, 'تم تنزيل الملف: ', el('bdi', { textContent: r.name })),
-          el('span', { textContent: 'افتح واتساب ثم أرفق الملف من زر 📎.' }),
+          el('span', { textContent: 'أرفق الملف في محادثة واتساب من زر 📎.' }),
           el('a', { className: 'btn wa', href: r.link, target: '_blank', rel: 'noopener', textContent: 'فتح واتساب' }));
+        if (isMobile) setTimeout(() => { location.href = r.link; }, 700); // الهاتف: ننتقل إلى تطبيق واتساب تلقائياً
       }
     } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waBusy(false); }
   };
@@ -7971,7 +7981,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = 'a41cd4f4d571';
+const BUILD_ID = 'ed245af2caed';
 
 return {BUILD_ID};
 })();

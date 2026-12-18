@@ -12,7 +12,7 @@ import { getBackupFolder, printAs, savePdfCopy } from '../archive/archive.js';
 import { openCollect } from '../quickAccess/quick.js';
 import { clause } from './invoiceDefaults.js';
 import { getLayout, sheet } from './sheet.js';
-import { shareInvoicePdf } from './whatsappShare.js';
+import { prepareInvoicePdf, shareInvoicePdf } from './whatsappShare.js';
 
 export async function renderInvoice(v, params) {
   const id = params.get('id'), inv = await get('invoices', id); if (!inv) throw new Error('الفاتورة غير موجودة');
@@ -38,27 +38,34 @@ export async function renderInvoice(v, params) {
       printAs(customer?.name || 'فاتورة');
     } catch (x) { err.textContent = 'تعذّر حفظ سجل الطباعة: ' + x.message; }
   } });
-  // مشاركة PDF على واتساب (ملف الفاتورة الكاملة)
-  let waReady = null;
+  // مشاركة PDF (الفاتورة الكاملة) على واتساب.
+  // الملف يُجهَّز في الخلفية فور فتح الفاتورة، فيُفتح واتساب/نافذة المشاركة مباشرة عند الضغط (المتصفح يشترط ذلك داخل الضغطة نفسها).
+  let waReady = null, waPreparing = true;
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.platform));
   const waStatus = el('div', { className: 'wa-status no-print' });
   waStatus.setAttribute('role', 'status');
   const waText = el('span', { textContent: 'مشاركة واتساب' });
-  const waBtn = el('button', { className: 'btn wa', type: 'button', title: 'إرسال الفاتورة كملف PDF على واتساب' },
+  const waBtn = el('button', { className: 'btn wa', type: 'button', title: 'إرسال الفاتورة الكاملة كملف PDF على واتساب' },
     el('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: 18, height: 18 }), waText);
   const waBusy = (busy) => {
-    waBtn.disabled = busy;
-    waText.textContent = busy ? 'جارٍ تجهيز PDF…' : waReady ? 'اضغط لإرسال الملف' : 'مشاركة واتساب';
+    waBtn.disabled = busy || waPreparing;
+    waText.textContent = busy ? 'جارٍ فتح واتساب…' : waPreparing ? 'جارٍ تجهيز الفاتورة…' : 'مشاركة واتساب';
   };
+  waBusy(false);
+  setTimeout(() => {
+    prepareInvoicePdf(current, cl).then(p => { waReady = p; }).catch(() => {}).finally(() => { waPreparing = false; waBusy(false); });
+  }, 400);
   waBtn.onclick = async () => {
     err.textContent = ''; waStatus.replaceChildren(); waBusy(true);
     try {
+      // استدعاء متزامن: لا await قبل navigator.share عندما يكون الملف جاهزاً
       const r = await shareInvoicePdf(current, cl, waReady);
-      waReady = r.how === 'needs-tap' ? r.ready : null;
-      if (r.how === 'needs-tap') toast('الملف جاهز — اضغط الزر مرة أخرى لإرساله');
+      if (r.how === 'needs-tap') { waReady = r.ready; toast('الملف جاهز — اضغط الزر مرة أخرى لإرساله'); }
       if (r.how === 'download') {
         waStatus.append(el('b', {}, 'تم تنزيل الملف: ', el('bdi', { textContent: r.name })),
-          el('span', { textContent: 'افتح واتساب ثم أرفق الملف من زر 📎.' }),
+          el('span', { textContent: 'أرفق الملف في محادثة واتساب من زر 📎.' }),
           el('a', { className: 'btn wa', href: r.link, target: '_blank', rel: 'noopener', textContent: 'فتح واتساب' }));
+        if (isMobile) setTimeout(() => { location.href = r.link; }, 700); // الهاتف: ننتقل إلى تطبيق واتساب تلقائياً
       }
     } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waBusy(false); }
   };

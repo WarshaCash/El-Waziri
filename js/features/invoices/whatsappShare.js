@@ -36,23 +36,26 @@ export function invoiceMessage({ customer, invoice, totals, business }) {
 const canShareFile = (file) => typeof navigator.canShare === 'function' && typeof navigator.share === 'function'
   && navigator.canShare({ files: [file] });
 
+/** يجهّز ملف PDF للفاتورة الكاملة ونص الرسالة (عملية بطيئة على الهاتف، لذلك تُنفَّذ مسبقاً قبل الضغط). */
+export async function prepareInvoicePdf(data, clause) {
+  const { customer, invoice } = data;
+  const totals = invoiceTotals(data.items, data.payments, invoice);
+  const business = businessNameFrom(await getKV('settings', 'printBiz', null));
+  const bytes = await invoicePdfBytes(data, clause);
+  const name = `فاتورة ${safeName(customer?.name || 'عميل')}.pdf`;
+  return { bytes, name, text: invoiceMessage({ customer, invoice, totals, business }) };
+}
+
 /**
- * يجهّز PDF الفاتورة ويشاركه. النتيجة:
+ * يشارك PDF الفاتورة الكاملة. النتيجة:
  *  - { how: 'shared' } فُتحت نافذة المشاركة، أو { how: 'cancelled' } أغلقها المستخدم.
- *  - { how: 'needs-tap', ready } انتهت مهلة لمسة المستخدم أثناء تجهيز الملف (يحدث على بعض الأجهزة):
- *    الملف جاهز، ويُمرَّر ready في الضغطة التالية فيُشارك فوراً.
+ *  - { how: 'needs-tap', ready } انتهت مهلة لمسة المستخدم أثناء تجهيز الملف: الملف جاهز ويُمرَّر ready في الضغطة التالية.
  *  - { how: 'download', name, link } لا تدعم المنصة مشاركة الملفات: نُزِّل الملف ويُفتح واتساب عبر link.
+ * مهم: عند تمرير ready يُستدعى navigator.share بشكل متزامن داخل الضغطة (شرط المتصفحات لفتح نافذة المشاركة).
  */
 export async function shareInvoicePdf(data, clause, ready = null) {
-  const { customer, invoice } = data;
-  let prepared = ready;
-  if (!prepared) {
-    const totals = invoiceTotals(data.items, data.payments, invoice);
-    const business = businessNameFrom(await getKV('settings', 'printBiz', null));
-    const bytes = await invoicePdfBytes(data, clause);
-    const name = `فاتورة ${safeName(customer?.name || 'عميل')}.pdf`;
-    prepared = { bytes, name, text: invoiceMessage({ customer, invoice, totals, business }) };
-  }
+  const { customer } = data;
+  const prepared = ready || await prepareInvoicePdf(data, clause);
   const { bytes, name, text } = prepared;
   const file = new File([bytes], name, { type: 'application/pdf' });
   if (canShareFile(file)) {
