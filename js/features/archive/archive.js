@@ -47,10 +47,9 @@ async function renderPages(data, clause) {
 export async function invoicePdfBytes(data, clause) {
   return pdfFromJpegs(await renderPages(data, clause));
 }
-/** يجهّز الفاتورة الكاملة مرة واحدة: ملف PDF وصور JPEG لكل صفحة (للمشاركة). */
-export async function invoiceRender(data, clause) {
-  const pages = await renderPages(data, clause);
-  return { pdf: pdfFromJpegs(pages), jpegs: pages.map(p => p.data) };
+/** صور JPEG للفاتورة الكاملة (صورة لكل صفحة) للمشاركة. */
+export async function invoiceImages(data, clause) {
+  return (await renderPages(data, clause)).map(p => p.data);
 }
 /** نسخة PDF من الفاتورة الكاملة باسم العميل: في مجلد النسخ إن أمكن، وإلا تنزيل مباشر. */
 export async function savePdfCopy(data, clause, folder) {

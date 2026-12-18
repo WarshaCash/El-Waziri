@@ -4007,10 +4007,9 @@ async function renderPages(data, clause) {
 async function invoicePdfBytes(data, clause) {
   return pdfFromJpegs(await renderPages(data, clause));
 }
-/** يجهّز الفاتورة الكاملة مرة واحدة: ملف PDF وصور JPEG لكل صفحة (للمشاركة). */
-async function invoiceRender(data, clause) {
-  const pages = await renderPages(data, clause);
-  return { pdf: pdfFromJpegs(pages), jpegs: pages.map(p => p.data) };
+/** صور JPEG للفاتورة الكاملة (صورة لكل صفحة) للمشاركة. */
+async function invoiceImages(data, clause) {
+  return (await renderPages(data, clause)).map(p => p.data);
 }
 /** نسخة PDF من الفاتورة الكاملة باسم العميل: في مجلد النسخ إن أمكن، وإلا تنزيل مباشر. */
 async function savePdfCopy(data, clause, folder) {
@@ -4031,7 +4030,7 @@ async function savePdfBytes(bytes, name, customer, folder) {
 /** الطباعة بعنوان صفحة = اسم العميل، فيقترحه المتصفح اسماً لملف «حفظ كـ PDF» أيضاً. */
 function printAs(title) { const old = document.title; document.title = title; addEventListener('afterprint', () => { document.title = old; }, { once: true }); print(); }
 
-return {inlineStyles, getBackupFolder, invoicePdfBytes, invoiceRender, savePdfCopy, savePdfBytes, printAs};
+return {inlineStyles, getBackupFolder, invoicePdfBytes, invoiceImages, savePdfCopy, savePdfBytes, printAs};
 })();
 __m["features/invoices/whatsappShare"] = (() => {
 // مشاركة الفاتورة كملف PDF على واتساب.
@@ -4043,7 +4042,7 @@ const {invoiceTotals} = __m["domain/accounting"];
 const {businessNameFrom} = __m["domain/expenses"];
 const {getKV} = __m["infrastructure/db/store"];
 const {safeName} = __m["infrastructure/backup"];
-const {invoiceRender, savePdfBytes} = __m["features/archive/archive"];
+const {invoiceImages} = __m["features/archive/archive"];
 
 /** رقم واتساب الدولي من رقم مصري محلي (01012345678 → 201012345678)، أو '' إن لم يكن صالحاً. */
 function whatsappNumber(phone) {
@@ -4084,26 +4083,31 @@ function invoiceFullText({ customer, invoice, items, totals, business }) {
 const canShareFile = (file) => typeof navigator.canShare === 'function' && typeof navigator.share === 'function'
   && navigator.canShare({ files: [file] });
 
-/** يجهّز ملف PDF وصور الفاتورة الكاملة مسبقاً (عملية بطيئة على الهاتف، لذلك تُنفَّذ قبل الضغط). */
-async function prepareInvoicePdf(data, clause) {
-  const { customer } = data;
-  const { pdf, jpegs } = await invoiceRender(data, clause);
-  const base = `فاتورة ${safeName(customer?.name || 'عميل')}`;
-  const pdfFile = new File([pdf], `${base}.pdf`, { type: 'application/pdf' });
-  const images = jpegs.map((b, i) => new File([b], jpegs.length > 1 ? `${base} ${i + 1}.jpg` : `${base}.jpg`, { type: 'image/jpeg' }));
-  return { pdf, pdfFile, images, name: pdfFile.name };
+/** يجهّز صور الفاتورة الكاملة مسبقاً (عملية بطيئة على الهاتف، لذلك تُنفَّذ قبل الضغط). */
+async function prepareInvoiceImages(data, clause) {
+  const jpegs = await invoiceImages(data, clause);
+  const base = `فاتورة ${safeName(data.customer?.name || 'عميل')}`;
+  return { images: jpegs.map((b, i) => new File([b], jpegs.length > 1 ? `${base} ${i + 1}.jpg` : `${base}.jpg`, { type: 'image/jpeg' })) };
+}
+
+/** يحفظ الصور على الجهاز (حين لا تدعم المنصة مشاركة الملفات). */
+function downloadImages(files) {
+  files.forEach((f, i) => setTimeout(() => {
+    const url = URL.createObjectURL(f), a = Object.assign(document.createElement('a'), { href: url, download: f.name });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 8000);
+  }, i * 400));
 }
 
 /**
- * يشارك ملف الفاتورة الكاملة (PDF أو صور) عبر نافذة المشاركة الأصلية فيختار المستخدم واتساب ثم جهة الاتصال.
+ * يشارك صورة الفاتورة الكاملة عبر نافذة المشاركة الأصلية فيختار المستخدم واتساب ثم جهة الاتصال.
  * يُستدعى navigator.share بشكل متزامن داخل الضغطة (شرط المتصفحات). النتيجة:
- *  { how: 'shared' } | { how: 'cancelled' } | { how: 'unsupported', name } (نُزِّل الملف) | { how: 'error', error }
+ *  { how: 'shared' } | { how: 'cancelled' } | { how: 'unsupported' } (نُزِّلت الصورة) | { how: 'error', error }
  */
-async function shareInvoiceFiles(prepared, kind, customer) {
-  const files = kind === 'image' ? prepared.images : [prepared.pdfFile];
+async function shareInvoiceImages(prepared) {
+  const files = prepared.images;
   if (!(typeof navigator.canShare === 'function' && typeof navigator.share === 'function' && navigator.canShare({ files }))) {
-    await savePdfBytes(prepared.pdf, prepared.name, customer, null);
-    return { how: 'unsupported', name: prepared.name };
+    downloadImages(files);
+    return { how: 'unsupported' };
   }
   try {
     await navigator.share({ files });
@@ -4114,7 +4118,7 @@ async function shareInvoiceFiles(prepared, kind, customer) {
   }
 }
 
-return {whatsappNumber, whatsappLink, invoiceMessage, invoiceFullText, prepareInvoicePdf, shareInvoiceFiles};
+return {whatsappNumber, whatsappLink, invoiceMessage, invoiceFullText, prepareInvoiceImages, shareInvoiceImages};
 })();
 __m["features/invoices/invoiceView"] = (() => {
 // شاشة عرض فاتورة واحدة (الدفعات والطباعة).
@@ -4131,7 +4135,7 @@ const {getBackupFolder, printAs, savePdfCopy} = __m["features/archive/archive"];
 const {openCollect} = __m["features/quickAccess/quick"];
 const {clause} = __m["features/invoices/invoiceDefaults"];
 const {getLayout, sheet} = __m["features/invoices/sheet"];
-const {prepareInvoicePdf, shareInvoiceFiles} = __m["features/invoices/whatsappShare"];
+const {prepareInvoiceImages, shareInvoiceImages} = __m["features/invoices/whatsappShare"];
 
 async function renderInvoice(v, params) {
   const id = params.get('id'), inv = await get('invoices', id); if (!inv) throw new Error('الفاتورة غير موجودة');
@@ -4163,28 +4167,28 @@ async function renderInvoice(v, params) {
   const waStatus = el('div', { className: 'wa-status no-print' });
   waStatus.setAttribute('role', 'status');
   const mkWa = (label, title) => { const t = el('span', { textContent: label }); const b = el('button', { className: 'btn wa', type: 'button', title }, el('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: 18, height: 18 }), t); return { b, t }; };
-  const waImg = mkWa('مشاركة واتساب', 'إرسال الفاتورة الكاملة كصورة على واتساب');
+  const waImg = mkWa('مشاركة', 'إرسال الفاتورة الكاملة كصورة على واتساب');
   const waRefresh = (busy) => {
     waImg.b.disabled = busy || waPreparing;
-    waImg.t.textContent = busy ? 'جارٍ الفتح…' : waPreparing ? 'جارٍ تجهيز الصورة…' : 'مشاركة واتساب';
+    waImg.t.textContent = busy ? 'جارٍ الفتح…' : waPreparing ? 'جارٍ تجهيز الصورة…' : 'مشاركة';
   };
   waRefresh(false);
   setTimeout(() => {
-    prepareInvoicePdf(current, cl).then(p => { waReady = p; })
+    prepareInvoiceImages(current, cl).then(p => { waReady = p; })
       .catch(e => { err.textContent = `تعذّر تجهيز ملف الفاتورة: ${e.message}`; })
       .finally(() => { waPreparing = false; waRefresh(false); if (!waReady) waImg.b.disabled = true; });
   }, 400);
-  const onShare = (kind) => async () => {
+  const onShare = async () => {
     err.textContent = ''; waStatus.replaceChildren();
     if (!waReady) return;
     waRefresh(true);
     try {
-      const r = await shareInvoiceFiles(waReady, kind, customer);
-      if (r.how === 'unsupported') waStatus.append(el('b', {}, 'متصفحك لا يدعم مشاركة الملفات مباشرة. تم تنزيل الملف: ', el('bdi', { textContent: r.name })), el('span', { textContent: 'أرفقه في واتساب من زر 📎.' }));
+      const r = await shareInvoiceImages(waReady);
+      if (r.how === 'unsupported') waStatus.append(el('b', { textContent: 'متصفحك لا يدعم المشاركة المباشرة. تم تنزيل صورة الفاتورة، أرفقها في واتساب من زر 📎.' }));
       if (r.how === 'error') err.textContent = `تعذّرت المشاركة (${r.error?.name || 'خطأ'}): ${r.error?.message || ''}`;
     } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waRefresh(false); }
   };
-  waImg.b.onclick = onShare('image');
+  waImg.b.onclick = onShare;
   const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} — ${formatEGP(p.amountPiastres)} — ${p.method}` }),
     el('a', { className: 'btn light', href: `#/print?id=${id}&doc=receipt&pay=${p.id}`, textContent: 'إيصال' }),
     el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = await promptDialog({ title: 'إلغاء دفعة بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الدفعة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الدفعة', danger: true }); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
@@ -8002,7 +8006,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = '9a41c8ad0c58';
+const BUILD_ID = 'e206cef90ada';
 
 return {BUILD_ID};
 })();

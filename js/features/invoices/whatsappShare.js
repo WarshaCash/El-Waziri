@@ -7,7 +7,7 @@ import { invoiceTotals } from '../../domain/accounting.js';
 import { businessNameFrom } from '../../domain/expenses.js';
 import { getKV } from '../../infrastructure/db/store.js';
 import { safeName } from '../../infrastructure/backup.js';
-import { invoiceRender, savePdfBytes } from '../archive/archive.js';
+import { invoiceImages } from '../archive/archive.js';
 
 /** رقم واتساب الدولي من رقم مصري محلي (01012345678 → 201012345678)، أو '' إن لم يكن صالحاً. */
 export function whatsappNumber(phone) {
@@ -48,26 +48,31 @@ export function invoiceFullText({ customer, invoice, items, totals, business }) 
 const canShareFile = (file) => typeof navigator.canShare === 'function' && typeof navigator.share === 'function'
   && navigator.canShare({ files: [file] });
 
-/** يجهّز ملف PDF وصور الفاتورة الكاملة مسبقاً (عملية بطيئة على الهاتف، لذلك تُنفَّذ قبل الضغط). */
-export async function prepareInvoicePdf(data, clause) {
-  const { customer } = data;
-  const { pdf, jpegs } = await invoiceRender(data, clause);
-  const base = `فاتورة ${safeName(customer?.name || 'عميل')}`;
-  const pdfFile = new File([pdf], `${base}.pdf`, { type: 'application/pdf' });
-  const images = jpegs.map((b, i) => new File([b], jpegs.length > 1 ? `${base} ${i + 1}.jpg` : `${base}.jpg`, { type: 'image/jpeg' }));
-  return { pdf, pdfFile, images, name: pdfFile.name };
+/** يجهّز صور الفاتورة الكاملة مسبقاً (عملية بطيئة على الهاتف، لذلك تُنفَّذ قبل الضغط). */
+export async function prepareInvoiceImages(data, clause) {
+  const jpegs = await invoiceImages(data, clause);
+  const base = `فاتورة ${safeName(data.customer?.name || 'عميل')}`;
+  return { images: jpegs.map((b, i) => new File([b], jpegs.length > 1 ? `${base} ${i + 1}.jpg` : `${base}.jpg`, { type: 'image/jpeg' })) };
+}
+
+/** يحفظ الصور على الجهاز (حين لا تدعم المنصة مشاركة الملفات). */
+function downloadImages(files) {
+  files.forEach((f, i) => setTimeout(() => {
+    const url = URL.createObjectURL(f), a = Object.assign(document.createElement('a'), { href: url, download: f.name });
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 8000);
+  }, i * 400));
 }
 
 /**
- * يشارك ملف الفاتورة الكاملة (PDF أو صور) عبر نافذة المشاركة الأصلية فيختار المستخدم واتساب ثم جهة الاتصال.
+ * يشارك صورة الفاتورة الكاملة عبر نافذة المشاركة الأصلية فيختار المستخدم واتساب ثم جهة الاتصال.
  * يُستدعى navigator.share بشكل متزامن داخل الضغطة (شرط المتصفحات). النتيجة:
- *  { how: 'shared' } | { how: 'cancelled' } | { how: 'unsupported', name } (نُزِّل الملف) | { how: 'error', error }
+ *  { how: 'shared' } | { how: 'cancelled' } | { how: 'unsupported' } (نُزِّلت الصورة) | { how: 'error', error }
  */
-export async function shareInvoiceFiles(prepared, kind, customer) {
-  const files = kind === 'image' ? prepared.images : [prepared.pdfFile];
+export async function shareInvoiceImages(prepared) {
+  const files = prepared.images;
   if (!(typeof navigator.canShare === 'function' && typeof navigator.share === 'function' && navigator.canShare({ files }))) {
-    await savePdfBytes(prepared.pdf, prepared.name, customer, null);
-    return { how: 'unsupported', name: prepared.name };
+    downloadImages(files);
+    return { how: 'unsupported' };
   }
   try {
     await navigator.share({ files });

@@ -12,7 +12,7 @@ import { getBackupFolder, printAs, savePdfCopy } from '../archive/archive.js';
 import { openCollect } from '../quickAccess/quick.js';
 import { clause } from './invoiceDefaults.js';
 import { getLayout, sheet } from './sheet.js';
-import { prepareInvoicePdf, shareInvoiceFiles } from './whatsappShare.js';
+import { prepareInvoiceImages, shareInvoiceImages } from './whatsappShare.js';
 
 export async function renderInvoice(v, params) {
   const id = params.get('id'), inv = await get('invoices', id); if (!inv) throw new Error('الفاتورة غير موجودة');
@@ -44,28 +44,28 @@ export async function renderInvoice(v, params) {
   const waStatus = el('div', { className: 'wa-status no-print' });
   waStatus.setAttribute('role', 'status');
   const mkWa = (label, title) => { const t = el('span', { textContent: label }); const b = el('button', { className: 'btn wa', type: 'button', title }, el('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: 18, height: 18 }), t); return { b, t }; };
-  const waImg = mkWa('مشاركة واتساب', 'إرسال الفاتورة الكاملة كصورة على واتساب');
+  const waImg = mkWa('مشاركة', 'إرسال الفاتورة الكاملة كصورة على واتساب');
   const waRefresh = (busy) => {
     waImg.b.disabled = busy || waPreparing;
-    waImg.t.textContent = busy ? 'جارٍ الفتح…' : waPreparing ? 'جارٍ تجهيز الصورة…' : 'مشاركة واتساب';
+    waImg.t.textContent = busy ? 'جارٍ الفتح…' : waPreparing ? 'جارٍ تجهيز الصورة…' : 'مشاركة';
   };
   waRefresh(false);
   setTimeout(() => {
-    prepareInvoicePdf(current, cl).then(p => { waReady = p; })
+    prepareInvoiceImages(current, cl).then(p => { waReady = p; })
       .catch(e => { err.textContent = `تعذّر تجهيز ملف الفاتورة: ${e.message}`; })
       .finally(() => { waPreparing = false; waRefresh(false); if (!waReady) waImg.b.disabled = true; });
   }, 400);
-  const onShare = (kind) => async () => {
+  const onShare = async () => {
     err.textContent = ''; waStatus.replaceChildren();
     if (!waReady) return;
     waRefresh(true);
     try {
-      const r = await shareInvoiceFiles(waReady, kind, customer);
-      if (r.how === 'unsupported') waStatus.append(el('b', {}, 'متصفحك لا يدعم مشاركة الملفات مباشرة. تم تنزيل الملف: ', el('bdi', { textContent: r.name })), el('span', { textContent: 'أرفقه في واتساب من زر 📎.' }));
+      const r = await shareInvoiceImages(waReady);
+      if (r.how === 'unsupported') waStatus.append(el('b', { textContent: 'متصفحك لا يدعم المشاركة المباشرة. تم تنزيل صورة الفاتورة، أرفقها في واتساب من زر 📎.' }));
       if (r.how === 'error') err.textContent = `تعذّرت المشاركة (${r.error?.name || 'خطأ'}): ${r.error?.message || ''}`;
     } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waRefresh(false); }
   };
-  waImg.b.onclick = onShare('image');
+  waImg.b.onclick = onShare;
   const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} — ${formatEGP(p.amountPiastres)} — ${p.method}` }),
     el('a', { className: 'btn light', href: `#/print?id=${id}&doc=receipt&pay=${p.id}`, textContent: 'إيصال' }),
     el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = await promptDialog({ title: 'إلغاء دفعة بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الدفعة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الدفعة', danger: true }); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
