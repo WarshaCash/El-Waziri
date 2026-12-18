@@ -1,9 +1,10 @@
 // قسم المصروفات: تسجيل مصروف (مع الورشة المصروف عليها) + ملف مستقل لكل شهر من 1 إلى آخر يوم، قابل للطباعة.
+import { confirmDialog } from '../../ui/dialog.js';
 import { el } from '../../core/dom.js';
 import { getAll, getKV } from '../../infrastructure/db/store.js';
 import { addMoney, updateExpense } from '../../infrastructure/repositories/ledgerRepository.js';
 import { deleteExpenseForever } from '../../infrastructure/repositories/purgeRepository.js';
-import { formatEGP, formatDate, parsePiastres, localToday } from '../../core/formatters.js';
+import { formatEGP, formatDate, parsePiastres, localToday, moneyInputText } from '../../core/formatters.js';
 import {
   WORKSHOPS, businessNameFrom, expenseMonths, isMonth, monthBounds, monthExpenses,
   monthLabel, monthOf, shiftMonth, summarizeExpenses, workshopName,
@@ -29,7 +30,7 @@ function editForm(expense, categories, error) {
   category.setAttribute('list', 'expense-categories');
   const workshop = el('select', {}, ...WORKSHOPS.map((w) => el('option', { value: w.id, textContent: w.name })));
   workshop.value = expense.workshop || '';
-  const amount = el('input', { value: String(expense.amountPiastres / 100), inputMode: 'decimal' });
+  const amount = el('input', { value: moneyInputText(expense.amountPiastres), inputMode: 'decimal' });
   const notes = el('input', { value: expense.notes || '' });
   const save = el('button', { className: 'btn', type: 'button', textContent: 'حفظ التعديل', onclick: async () => {
     error.textContent = '';
@@ -105,7 +106,8 @@ function monthFile({ ym, rows, business, error }) {
   const actions = (e) => el('div', { className: 'actions no-print' },
     el('button', { className: 'btn light sm', type: 'button', textContent: 'تعديل', onclick: () => { editingId = e.id; navigate(); } }),
     el('button', { className: 'btn danger sm', type: 'button', textContent: 'حذف', onclick: async () => {
-      if (!confirm(`حذف مصروف «${e.category}» (${formatEGP(e.amountPiastres)}) نهائياً؟\nسيُمحى من الخزينة كأنه لم يكن.`)) return;
+      const message = `حذف مصروف «${e.category}» (${formatEGP(e.amountPiastres)}) نهائياً؟\nسيُمحى من الخزينة كأنه لم يكن.`;
+      if (!(await confirmDialog({ title: 'حذف مصروف', message, confirmText: 'حذف نهائياً', danger: true }))) return;
       error.textContent = '';
       try { await deleteExpenseForever(e.id); toast('تم حذف المصروف'); navigate(); } catch (x) { error.textContent = x.message; }
     } }));

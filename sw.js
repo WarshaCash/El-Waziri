@@ -1,9 +1,9 @@
 // عامل خدمة: الشبكة أولاً دائماً (فلا تبقى نسخة قديمة من النظام)، والنسخة المخزنة احتياط عند انقطاع الإنترنت.
 // عند التثبيت تُخزَّن ملفات التطبيق كلها مسبقاً، فيفتح النظام على الهاتف بلا إنترنت حتى لو أُغلق وأُعيد فتحه.
 // لا يلمس طلبات Google أبداً: البيانات تُقرأ وتُكتب عبر النظام نفسه (طابور المزامنة المحلي) لا عبر هذا الملف.
-const CACHE = 'wz-shell-v6';
+const CACHE = 'wz-shell-v7';
 const SHELL = [
-  './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'css/mobile.css', 'css/print.css',
+  './', 'index.html', 'boot-theme.js', 'manifest.webmanifest', 'css/app.css', 'css/mobile.css', 'css/print.css',
   'js/bundle.js', 'version.json', 'assets/logo.webp', 'assets/watermark.webp', 'assets/pwa/icon-192.png', 'assets/pwa/icon-512.png',
   'assets/pwa/apple-touch-icon.png', 'assets/icons/call.svg', 'assets/icons/whatsapp.svg', 'assets/icons/cash.svg', 'assets/icons/instapay.svg',
 ];

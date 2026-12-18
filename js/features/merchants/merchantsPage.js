@@ -2,14 +2,14 @@
 import { el } from '../../core/dom.js';
 import { getAll, getKV, setKV } from '../../infrastructure/db/store.js';
 import { loadCatalog } from '../../infrastructure/catalogStore.js';
-import { formatDate, formatEGP, localToday, parsePiastres, uid, nowISO } from '../../core/formatters.js';
+import { formatDate, formatEGP, localToday, parsePiastres, uid, nowISO, moneyInputText } from '../../core/formatters.js';
 import {
   itemsSum, merchantAccount, merchantInvoiceKey, merchantInvoiceTotals, merchantInvoicesFrom, merchantKey,
   merchantsFrom, validateMerchant, validateMerchantInvoice, allocatePayment,
 } from '../../domain/merchants.js';
 import { toLatinDigits } from '../../core/validators.js';
 import { lab } from '../../ui/controls.js';
-import { toast } from '../../ui/ui.js';
+import { toast, toastUndo } from '../../ui/ui.js';
 import { navigate } from '../../shell/router.js';
 import { createItemBuilder } from '../invoices/editor/itemBuilder.js';
 import { itemsTable } from '../invoices/editor/itemsTable.js';
@@ -34,7 +34,7 @@ const phoneInput = (value = '') => {
   input.oninput = () => { input.value = toLatinDigits(input.value).replace(/\D/g, '').slice(0, 11); };
   return input;
 };
-const piastresText = (p) => String(p / 100);
+const piastresText = moneyInputText;
 const newPayment = (amountPiastres, paidAt) => ({
   id: uid(), status: 'active', amountPiastres, paidAt, method: 'نقدي', receiptNo: null, notes: '',
 });
@@ -71,20 +71,28 @@ function quickCard(merchants) {
   return el('div', { className: 'card' }, el('h3', { textContent: 'إضافة سريعة' }), form, error, names);
 }
 
-/** زر حذف التاجر في القائمة (يُعيد رسم الصفحة بعده). */
-const rowDelete = (merchant, count) => button('حذف', async () => {
-  const text = `حذف التاجر «${merchant.name}» نهائياً مع ${count} فاتورة؟\nستُمحى كأنها لم تكن، ولا يمكن التراجع.`;
-  if (!confirm(text)) return;
+/** يحذف التاجر مع فواتيره ويعرض «تراجع» يعيد كل ذلك كما كان (بدل سؤال التأكيد). */
+async function deleteMerchantWithUndo(merchant, mine) {
   await deleteMerchantForever(merchant.id);
-  toast('تم حذف التاجر');
+  const withInvoices = mine.length ? ` مع ${mine.length} فاتورة` : '';
+  toastUndo(`تم حذف التاجر «${merchant.name}»${withInvoices}`, async () => {
+    await setKV('settings', merchantKey(merchant.id), merchant);
+    for (const inv of mine) await setKV('settings', merchantInvoiceKey(inv.id), inv);
+    navigate();
+  });
+}
+
+/** زر حذف التاجر في القائمة (يُعيد رسم الصفحة بعده). */
+const rowDelete = (merchant, mine) => button('حذف', async () => {
+  await deleteMerchantWithUndo(merchant, mine);
   navigate();
 }, 'btn danger sm');
 
 function merchantsList({ merchants, invoices }) {
   const rows = merchants.map((m) => {
-    const a = merchantAccount(invoices.filter((i) => i.merchantId === m.id));
+    const mine = invoices.filter((i) => i.merchantId === m.id), a = merchantAccount(mine);
     return [m.name, m.phone || '—', a.count, formatEGP(a.total), formatEGP(a.paid), formatEGP(a.remaining),
-      el('span', { className: 'actions' }, link(`#/merchants?m=${m.id}`, 'فتح الملف'), rowDelete(m, a.count))];
+      el('span', { className: 'actions' }, link(`#/merchants?m=${m.id}`, 'فتح الملف'), rowDelete(m, mine))];
   });
   const empty = el('div', { className: 'empty', textContent: 'لم تُضف تجاراً بعد.' });
   return [quickCard(merchants), el('div', { className: 'card' }, el('h3', { textContent: 'التجار' }),
@@ -129,13 +137,10 @@ function editMerchantCard(merchant, merchants) {
 }
 
 /** حذف تاجر نهائياً مع كل فواتيره. */
-function dropMerchantButton(merchant, invoicesCount) {
+function dropMerchantButton(merchant, mine) {
   const error = el('span', { className: 'err' });
-  const text = `حذف التاجر «${merchant.name}» نهائياً مع ${invoicesCount} فاتورة؟\nستُمحى كأنها لم تكن، ولا يمكن التراجع.`;
   const wrap = el('span', {}, button('حذف التاجر', attempt(error, async () => {
-    if (!confirm(text)) return;
-    await deleteMerchantForever(merchant.id);
-    toast('تم حذف التاجر');
+    await deleteMerchantWithUndo(merchant, mine);
     location.hash = '#/merchants';
   }), 'btn danger'), error);
   return wrap;
@@ -157,7 +162,7 @@ function merchantFile(merchant, invoices, merchants) {
         el('span', { className: 'pal-sub', textContent: `${merchant.phone || ''}  —  ${formatDate(merchant.createdAt)}` })),
       el('div', { className: 'actions' }, link(`#/merchants?m=${merchant.id}&new=1`, 'فاتورة جديدة', 'btn'),
         button('تعديل البيانات', () => { edit.hidden = !edit.hidden; }, 'btn light'), link('#/merchants', 'كل التجار', 'btn light'),
-        dropMerchantButton(merchant, mine.length))),
+        dropMerchantButton(merchant, mine))),
     edit,
     el('div', { className: 'grid' }, kpi('عدد الفواتير', String(a.count)), kpi('إجمالي الفواتير', formatEGP(a.total)),
       kpi('إجمالي المدفوع', formatEGP(a.paid)), kpi('المتبقي على التاجر', formatEGP(a.remaining))),
@@ -245,8 +250,8 @@ async function invoiceView(merchant, inv) {
     toast('تم تسجيل الدفعة ✓'); navigate();
   }), 'btn light');
   const remove = button('حذف الفاتورة', attempt(error, async () => {
-    if (!confirm('حذف هذه الفاتورة نهائياً؟')) return;
     await deleteMerchantInvoiceForever(inv.id);
+    toastUndo('تم حذف الفاتورة', async () => { await setKV('settings', merchantInvoiceKey(inv.id), inv); navigate(); });
     location.hash = `#/merchants?m=${merchant.id}`;
   }), 'btn danger');
   draw();

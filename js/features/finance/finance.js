@@ -1,3 +1,4 @@
+import { promptDialog } from '../../ui/dialog.js';
 import { el } from '../../core/dom.js';
 import { getAll, get } from '../../infrastructure/db/store.js';
 import { addMoney, reverseRecord } from '../../infrastructure/repositories/ledgerRepository.js';
@@ -41,7 +42,7 @@ export async function renderTreasury(v) {
   const reversed = new Set(txs.filter(t => t.type === 'reversal').map(t => t.refId)), err = el('div', { className: 'err' });
   const guard = f => async () => { err.textContent = ''; try { await f(); navigate(); } catch (e) { err.textContent = e.message; } };
   const form = (kind, title) => {
-    const date = el('input', { type: 'date', value: today() }), cat = el('input', { placeholder: 'مصدر الإيراد' }), amt = el('input', { placeholder: 'المبلغ بالجنيه' }), nt = el('input', { placeholder: 'ملاحظات' });
+    const date = el('input', { type: 'date', value: today() }), cat = el('input', { placeholder: 'مصدر الإيراد' }), amt = el('input', { placeholder: 'المبلغ بالجنيه', inputMode: 'decimal' }), nt = el('input', { placeholder: 'ملاحظات' });
     return el('div', { className: 'card no-print' }, el('h3', { textContent: title }), el('div', { className: 'row' }, lab('التاريخ', date), cat, amt, nt, el('button', { className: 'btn', textContent: 'تسجيل', onclick: guard(async () => {
       if (!cat.value.trim()) throw new Error('البند مطلوب'); const a = parsePiastres(amt.value); if (a <= 0) throw new Error('المبلغ يجب أن يكون أكبر من صفر'); if (!date.value) throw new Error('التاريخ مطلوب');
       await addMoney(kind, { date: date.value, category: cat.value.trim(), amountPiastres: a, notes: nt.value.trim(), treasuryId: 'main' }); }) })));
@@ -49,7 +50,7 @@ export async function renderTreasury(v) {
   const label = { receipt: 'مقبوضات', expense: 'مصروف', income: 'إيراد', reversal: 'قيد عكسي' };
   txs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const rows = txs.map(t => [t.date, label[t.type] || t.type, t.label || '', (cashSign(t) < 0 ? '−' : '+') + formatEGP(t.amountPiastres),
-    t.type !== 'reversal' && !reversed.has(t.refId) ? el('button', { className: 'btn danger no-print', textContent: 'إلغاء بقيد عكسي', onclick: guard(async () => { const r = prompt('سبب الإلغاء (مطلوب):'); if (r === null) throw new Error(''); await reverseRecord(t.refType, t.refId, r); }) }) : (t.type === 'reversal' ? '' : 'ملغاة')]);
+    t.type !== 'reversal' && !reversed.has(t.refId) ? el('button', { className: 'btn danger no-print', textContent: 'إلغاء بقيد عكسي', onclick: guard(async () => { const r = await promptDialog({ title: 'إلغاء بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الحركة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الحركة', danger: true }); if (r === null) throw new Error(''); await reverseRecord(t.refType, t.refId, r); }) }) : (t.type === 'reversal' ? '' : 'ملغاة')]);
   v.append(el('div', { className: 'grid' }, kpi('رصيد الخزينة الرئيسية', formatEGP(treasuryBalance(txs)))),
     form('income', 'تسجيل إيراد آخر'), err, el('div', { className: 'card' }, el('h3', { textContent: 'حركة الخزينة' }), tbl(['التاريخ', 'النوع', 'البيان', 'المبلغ', ''], rows, 'لا توجد حركات.')));
 }

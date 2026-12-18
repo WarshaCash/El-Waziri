@@ -1,3 +1,4 @@
+import { alertDialog } from '../../../ui/dialog.js';
 import { el } from '../../../core/dom.js';
 import { getKV } from '../../../infrastructure/db/store.js';
 import { downloadBackup, validateBackup, restoreBackup } from '../../../infrastructure/backup.js';
@@ -51,7 +52,7 @@ function restoreControls({ notice, session }) {
     go.disabled = true;
     try {
       await restoreBackup(backup);
-      alert('تمت الاستعادة بنجاح');
+      await alertDialog({ title: 'استعادة النسخة', message: 'تمت الاستعادة بنجاح.' });
       location.reload();
     } catch (error) {
       notice.fail('فشلت الاستعادة وبقيت البيانات القديمة: ' + error.message);

@@ -3,15 +3,15 @@ import { requiredMoney, optionalMoney } from './money.js';
 
 /**
  * form: { items, editing, date, total, deposit, depositMethod, picker }
- * يعيد { head, newCustomer, deposit } أو يرمي خطأً مفهوماً.
+ * يعيد (بوعد) { head, newCustomer, deposit } أو يرمي خطأً مفهوماً (غير متزامنة لأن اختيار العميل قد يسأل عن مطابق).
  */
-export function readInvoiceForm({ items, editing, date, total, deposit, depositMethod, picker }) {
+export async function readInvoiceForm({ items, editing, date, total, deposit, depositMethod, picker }) {
   if (!items.length) throw new Error('أضف بنداً واحداً على الأقل');
   if (!date.value) throw new Error('تاريخ الفاتورة مطلوب');
   const net = requiredMoney(total, 'الإجمالي');
   if (net <= 0) throw new Error('الإجمالي يجب أن يكون أكبر من صفر');
   const depositInfo = editing ? null : readDeposit(deposit, depositMethod, net);
-  const { customerId, newCustomer } = picker.resolve();
+  const { customerId, newCustomer } = await picker.resolve();
   return { head: { customerId, invoiceDate: date.value, netContractPiastres: net }, newCustomer, deposit: depositInfo };
 }
 

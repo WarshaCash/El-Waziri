@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../ui/dialog.js';
 import { getAll, getByIndex } from '../../infrastructure/db/store.js';
 import { addCustomer, updateCustomer } from '../../infrastructure/repositories/customerRepository.js';
 import { deleteCustomerForever } from '../../infrastructure/repositories/purgeRepository.js';
@@ -36,7 +37,7 @@ export async function renderCustomers(v, params) {
         const count = (await getByIndex('invoices', 'customerId', c.id)).length;
         const linked = count ? ` مع ${count} فاتورة وكل دفعاتها وحساباتها` : '';
         const warning = `حذف العميل «${c.name}» نهائياً${linked}؟\nستُمحى كأنها لم تكن من النظام، ولا يمكن التراجع.`;
-        if (!confirm(warning)) return;
+        if (!(await confirmDialog({ title: 'حذف عميل', message: warning, confirmText: 'حذف نهائياً', danger: true }))) return;
         try { await deleteCustomerForever(c.id); all = all.filter(x => x.id !== c.id); if (editing?.id === c.id) setMode(null); draw(); }
         catch (x) { err.textContent = x.message; }
       } }))))));

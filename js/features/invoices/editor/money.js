@@ -1,5 +1,5 @@
 // قراءة مبالغ الجنيه من حقول الإدخال وتحويلها إلى قروش، برسائل خطأ مفهومة.
-import { parsePiastres } from '../../../core/formatters.js';
+import { parsePiastres, moneyInputText } from '../../../core/formatters.js';
 
 /** مبلغ إلزامي: يرمي خطأً إن كان الحقل فارغاً أو غير صالح. */
 export function requiredMoney(input, label) {
@@ -18,4 +18,4 @@ export function previewMoney(input) {
   try { return input.value.trim() ? parsePiastres(input.value) : 0; } catch { return 0; }
 }
 
-export const piastresToInput = (piastres) => String(piastres / 100);
+export const piastresToInput = moneyInputText;

@@ -1,7 +1,8 @@
 // إدارة قوالب الطباعة + القوالب الافتراضية لكل مستند + بيانات المعرض والشروط.
+import { promptDialog, confirmDialog } from '../../ui/dialog.js';
 import { el } from '../../core/dom.js';
-import { toast } from '../../ui/ui.js';
-import { getTemplates, saveTemplate, deleteTemplate, duplicateTemplate, restoreBuiltin, exportTemplateJSON, importTemplateJSON, normalizeTemplate, newElement } from './templates.js';
+import { toast, toastUndo } from '../../ui/ui.js';
+import { getTemplates, saveTemplate, deleteTemplate, getBg, setBg, duplicateTemplate, restoreBuiltin, exportTemplateJSON, importTemplateJSON, normalizeTemplate, newElement } from './templates.js';
 import { DOC_TYPES, docTypeName, getPrintDefaults, savePrintDefaults, getProfiles } from '../../infrastructure/printerStore.js';
 import { getBiz, saveBiz, TERM_SECTIONS } from './fields.js';
 
@@ -27,11 +28,11 @@ export async function renderTemplates(v) {
       el('td', {}, el('div', { className: 'actions' },
         el('a', { className: 'btn', href: `#/print/designer?id=${t.id}`, textContent: 'تعديل' }),
         el('button', { className: 'btn light', type: 'button', textContent: 'نسخ', onclick: run(async () => { await duplicateTemplate(t.id); await draw(); }) }),
-        el('button', { className: 'btn light', type: 'button', textContent: 'إعادة تسمية', onclick: run(async () => { const n = prompt('الاسم الجديد', t.name); if (n && n.trim()) { await saveTemplate({ ...t, name: n.trim() }); await draw(); } }) }),
+        el('button', { className: 'btn light', type: 'button', textContent: 'إعادة تسمية', onclick: run(async () => { const n = await promptDialog({ title: 'إعادة تسمية القالب', label: 'الاسم الجديد', value: t.name, required: true, confirmText: 'حفظ الاسم' }); if (n) { await saveTemplate({ ...t, name: n }); await draw(); } }) }),
         el('button', { className: 'btn light', type: 'button', textContent: 'افتراضي', onclick: run(async () => { defaults[t.docType] = { ...(defaults[t.docType] || {}), templateId: t.id }; await savePrintDefaults(defaults); await draw(); }) }),
         el('button', { className: 'btn light', type: 'button', textContent: 'تصدير', onclick: run(async () => download(`${t.name}.template.json`, await exportTemplateJSON(t.id))) }),
-        t.builtin ? el('button', { className: 'btn light', type: 'button', textContent: 'استعادة الأصلي', onclick: run(async () => { if (confirm('سيُستبدل تصميم القالب بالتصميم الأصلي. متابعة؟')) { await restoreBuiltin(t.id); await draw(); } }) })
-          : el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { if (confirm(`حذف القالب «${t.name}»؟ الفواتير القديمة لا تتأثر.`)) { await deleteTemplate(t.id); await draw(); } }) })))));
+        t.builtin ? el('button', { className: 'btn light', type: 'button', textContent: 'استعادة الأصلي', onclick: run(async () => { if (await confirmDialog({ title: 'استعادة القالب الأصلي', message: 'سيُستبدل تصميم القالب بالتصميم الأصلي (تُفقد تعديلاتك عليه).', confirmText: 'استعادة', danger: true })) { await restoreBuiltin(t.id); await draw(); } }) })
+          : el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { const snapshot = structuredClone(t), bg = await getBg(t.id); await deleteTemplate(t.id); await draw(); toastUndo(`تم حذف القالب «${snapshot.name}»`, async () => { await saveTemplate(snapshot, false); if (bg) await setBg(snapshot.id, bg); await draw(); }); }) })))));
     /* --- افتراضيات --- */
     const defRows = DOC_TYPES.map(([k, label]) => { const ts = list.filter(t => t.docType === k), d = defaults[k] || {};
       const ts_ = el('select', {}, ...ts.map(t => opt(t.id, t.name, t.id === (d.templateId || ts[0]?.id)))), ps = el('select', {}, ...profiles.map(p => opt(p.id, p.name, p.id === (d.profileId || profiles[0]?.id))));

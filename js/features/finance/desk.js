@@ -14,14 +14,23 @@ const btn = (t, f, cls = 'btn sm') => el('button', { className: cls, type: 'butt
 const hero = mode => el('button', { className: 'hero-search', type: 'button', onclick: () => openPalette(mode) }, icon('M21 21l-4.3-4.3M10.5 18a7.5 7.5 0 110-15 7.5 7.5 0 010 15z'), el('span', { textContent: 'ابحث عن عميل بالاسم أو رقم الهاتف…' }));
 const chipFor = rem => el('span', { className: 'chip ' + (rem > 0 ? 'due' : 'ok'), textContent: rem > 0 ? `متبقي ${formatEGP(rem)}` : 'مسددة' });
 
+/** أيقونات بلاطات الرئيسية. فاتورة جديدة وتحصيل دفعة مكرران في الشريط العلوي، فيُخفيان على الحاسوب (dup) ويبقيان على الجوال. */
+const TILE_ICONS = {
+  invoice: 'M6 3h9l4 4v14H6zM14 3v5h5M12 11v6M9 14h6',
+  collect: 'M3 7h18v10H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM6 10v4M18 10v4',
+  customers: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6',
+  expenses: 'M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 016 0v2',
+  treasury: 'M3 9l1-5h16l1 5M5 9v11h14V9M10 14h4',
+};
+
 export async function renderDashboard(v) {
   const d = await loadAll(), rows = d.c.map(c => ({ c, ...custData(d, c) })), due = rows.filter(r => r.balance > 0).sort((a, b) => b.balance - a.balance);
   const paidTotal = d.p.filter(p => p.status === 'active').reduce((s, p) => s + p.amountPiastres, 0);
   const day = new Date().toISOString().slice(0, 10), todayTotal = d.p.filter(p => p.status === 'active' && p.paidAt === day).reduce((s, p) => s + p.amountPiastres, 0);
-  const tile = (t, href, f) => el('a', { className: 'tile', href: href || '#', onclick: f ? e => { e.preventDefault(); f(); } : null }, el('b', { textContent: t }));
+  const tile = (t, href, f, path, dup = false) => el('a', { className: 'tile' + (dup ? ' dup' : ''), href: href || '#', onclick: f ? e => { e.preventDefault(); f(); } : null }, icon(path), el('b', { textContent: t }));
   const cname = Object.fromEntries(d.c.map(c => [c.id, c.name])), latest = [...d.i].sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || b.createdAt.localeCompare(a.createdAt)).slice(0, 6);
   v.append(
-    el('div', { className: 'tiles' }, tile('فاتورة جديدة', '#/invoices/new'), tile('تحصيل دفعة', null, () => openPalette('collect')), tile('العملاء', '#/customers'), tile('المصروفات', '#/expenses'), tile('الخزينة', '#/treasury')),
+    el('div', { className: 'tiles' }, tile('فاتورة جديدة', '#/invoices/new', null, TILE_ICONS.invoice, true), tile('تحصيل دفعة', null, () => openPalette('collect'), TILE_ICONS.collect, true), tile('العملاء', '#/customers', null, TILE_ICONS.customers), tile('المصروفات', '#/expenses', null, TILE_ICONS.expenses), tile('الخزينة', '#/treasury', null, TILE_ICONS.treasury)),
     el('div', { className: 'grid' }, kpi('إجمالي المستحق على العملاء', formatEGP(due.reduce((s, r) => s + r.balance, 0))), kpi('إجمالي المدفوع من العملاء', formatEGP(paidTotal)), kpi('تحصيل اليوم', formatEGP(todayTotal)), kpi('العملاء', String(d.c.length)), kpi('الفواتير', String(d.i.length))),
     el('div', { className: 'cols2 with-cp' },
       el('div', { className: 'card' }, el('h3', { textContent: 'أعلى المديونيات' }), tbl(['العميل', 'المستحق', ''], due.slice(0, 6).map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id))]), 'لا توجد مديونيات.')),

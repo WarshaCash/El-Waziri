@@ -5,6 +5,118 @@ function el(t, props = {}, ...kids) { const e = Object.assign(document.createEle
 
 return {el};
 })();
+__m["ui/dialog"] = (() => {
+// حوارات التأكيد والإدخال والتنبيه بتصميم النظام (بديل confirm/prompt/alert الأصلية للمتصفح).
+// كل دالة تعيد Promise: confirmDialog → true|false، promptDialog → نص|null، alertDialog → undefined.
+// مفاتيح: Esc = إلغاء، Enter = تأكيد، Tab محصور داخل الحوار، والتركيز يعود لما كان عليه عند الإغلاق.
+const {el} = __m["core/dom"];
+
+const STAY = Symbol('stay');   // يعيدها run() ليبقى الحوار مفتوحاً (مثلاً عند فشل التحقق)
+let seq = 0;
+let chain = Promise.resolve();   // حوار واحد في كل مرة: الباقي ينتظر دوره
+
+const FOCUSABLE = 'button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),'
+  + '[href],[tabindex]:not([tabindex="-1"])';
+
+/** نص متعدد الأسطر → فقرات (textContent فقط: لا يُفسَّر أي HTML). */
+const paragraphs = (message) => String(message ?? '').split('\n')
+  .filter((line) => line.trim()).map((line) => el('p', { textContent: line }));
+
+function show({ title, message, danger = false, role = 'dialog', field = null, actions, focus }) {
+  return new Promise((resolve) => {
+    const id = `dlg${++seq}`;
+    const previous = document.activeElement;
+    let layer;
+    const done = (value) => {
+      document.removeEventListener('keydown', onKey, true);
+      layer.remove();
+      document.documentElement.classList.remove('dlg-open');
+      if (previous?.isConnected) previous.focus?.();
+      resolve(value);
+    };
+    const buttons = actions.map((action) => el('button', {
+      type: 'button',
+      className: `btn${action.primary ? (danger ? ' danger' : '') : ' light'}`,
+      textContent: action.text,
+      onclick: () => { const value = action.run(); if (value !== STAY) done(value); },
+    }));
+    const primary = buttons[actions.findIndex((a) => a.primary)];
+    const box = el('div', { className: `dlg${danger ? ' danger' : ''}`, id },
+      el('div', { className: 'dlg-head' }, el('h3', { id: `${id}-t`, textContent: title })),
+      el('div', { className: 'dlg-body', id: `${id}-d` }, ...paragraphs(message), ...(field ? [field.node] : [])),
+      el('div', { className: 'dlg-foot' }, ...buttons));
+    box.setAttribute('role', role);
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', `${id}-t`);
+    box.setAttribute('aria-describedby', `${id}-d`);
+    layer = el('div', { className: 'dlg-layer no-print', onmousedown: (e) => { if (e.target === layer) cancelOut(); } }, box);
+
+    const cancelOut = () => { const cancel = actions.find((a) => a.cancel); done(cancel ? cancel.run() : undefined); };
+
+    function onKey(e) {
+      if (e.key === 'Tab') e.stopPropagation();   // لا يلتقطه حابس التركيز الخاص بنافذة تحته
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelOut(); return; }
+      const onControl = e.target.tagName === 'BUTTON' || e.target.tagName === 'TEXTAREA';
+      if (e.key === 'Enter' && !onControl) { e.preventDefault(); e.stopPropagation(); primary.click(); return; }
+      if (e.key !== 'Tab') return;
+      const nodes = [...box.querySelectorAll(FOCUSABLE)];
+      if (!nodes.length) return;
+      const first = nodes[0], last = nodes[nodes.length - 1];
+      if (!box.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+
+    document.addEventListener('keydown', onKey, true);
+    document.documentElement.classList.add('dlg-open');
+    document.body.append(layer);
+    (focus === 'field' ? field.input : focus === 'cancel' ? buttons[actions.findIndex((a) => a.cancel)] : primary)?.focus();
+  });
+}
+
+const queued = (task) => { const result = chain.then(task); chain = result.catch(() => {}); return result; };
+
+/** تأكيد: true عند الموافقة، false عند الإلغاء/Esc/النقر خارج الحوار. التركيز الافتراضي على «إلغاء» في العمليات الخطرة. */
+function confirmDialog({ title = 'تأكيد', message, confirmText = 'تأكيد', cancelText = 'إلغاء', danger = false } = {}) {
+  return queued(() => show({
+    title, message, danger, role: danger ? 'alertdialog' : 'dialog', focus: danger ? 'cancel' : 'primary',
+    actions: [{ text: confirmText, primary: true, run: () => true }, { text: cancelText, cancel: true, run: () => false }],
+  }));
+}
+
+/** إدخال نص: يعيد النص المكتوب أو null عند الإلغاء. required يمنع الفراغ برسالة داخل الحوار. */
+function promptDialog({
+  title = 'إدخال', message = '', label = '', value = '', placeholder = '', required = false,
+  confirmText = 'موافق', cancelText = 'إلغاء', danger = false,
+} = {}) {
+  return queued(() => {
+    const input = el('input', { value, placeholder, autocomplete: 'off', maxLength: 300 });
+    const error = el('div', { className: 'err dlg-err', role: 'alert' });
+    const node = el('label', { className: 'f dlg-field' }, label ? `${label} ` : '', input, error);
+    return show({
+      title, message, danger, field: { node, input }, focus: 'field',
+      actions: [
+        { text: confirmText, primary: true, run: () => {
+          const text = input.value.trim();
+          if (required && !text) { error.textContent = 'هذا الحقل مطلوب'; input.focus(); return STAY; }
+          return text;
+        } },
+        { text: cancelText, cancel: true, run: () => null },
+      ],
+    });
+  });
+}
+
+/** تنبيه بزر واحد. */
+function alertDialog({ title = 'تنبيه', message, buttonText = 'حسناً' } = {}) {
+  return queued(() => show({
+    title, message, role: 'alertdialog', focus: 'primary',
+    actions: [{ text: buttonText, primary: true, cancel: true, run: () => undefined }],
+  }));
+}
+
+return {confirmDialog, promptDialog, alertDialog};
+})();
 __m["core/formatters"] = (() => {
 const AR = '٠١٢٣٤٥٦٧٨٩';
 /** يحوّل نص مبلغ بالجنيه إلى قروش (عدد صحيح) دون أخطاء الفاصلة العائمة. */
@@ -14,6 +126,8 @@ function parsePiastres(input) {
   const [a, b = ''] = s.split('.');
   return parseInt(a, 10) * 100 + parseInt((b + '00').slice(0, 2), 10);
 }
+/** نص مبلغ للعرض داخل حقل إدخال: بفواصل آلاف وبلا كسور صفرية (150000 قرش → 1,500). */
+const moneyInputText = p => (p / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 /** مبلغ بأرقام لاتينية موحّدة بلا كسور صفرية: 3,000 ج.م — 3,000.50 ج.م */
 const formatEGP = p => { const a = Math.abs(p), fr = a % 100; return (p < 0 ? '−' : '') + Math.floor(a / 100).toLocaleString('en-US') + (fr ? '.' + String(fr).padStart(2, '0') : '') + ' ج.م'; };
 /** 2026-11-14 → 14 / 11 / 2026 */
@@ -26,7 +140,7 @@ const localToday = () => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
 
-return {parsePiastres, formatEGP, formatDate, uid, nowISO, localToday};
+return {parsePiastres, moneyInputText, formatEGP, formatDate, uid, nowISO, localToday};
 })();
 __m["infrastructure/db/schema"] = (() => {
 // مخطط قاعدة البيانات: أسماء المخازن وفهارسها والترحيلات المرقمة. لا يعرف شيئاً عن الاتصال.
@@ -69,9 +183,24 @@ const migrations = {
 
 return {DATABASE_NAME, DATABASE_VERSION, KEYED, STORE_NAMES, migrations};
 })();
+__m["core/notify"] = (() => {
+// تنبيه من طبقات لا تعرف الواجهة (مثل قاعدة البيانات): يُرسَل حدثاً تلتقطه الواجهة وتعرضه بحوارها.
+// إن لم يلتقطه أحد (أو لا توجد نافذة أصلاً) يُستعمل alert إن وُجدت كحل أخير حتى لا يضيع التنبيه.
+function notify(message) {
+  const host = globalThis;
+  if (typeof host.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    const handled = !host.dispatchEvent(new CustomEvent('app:notice', { cancelable: true, detail: { message } }));
+    if (handled) return;
+  }
+  host.alert?.(message);
+}
+
+return {notify};
+})();
 __m["infrastructure/db/connection"] = (() => {
 // الاتصال بقاعدة IndexedDB وتحويل طلباتها إلى Promise. لا منطق عمل هنا.
 const {DATABASE_NAME, DATABASE_VERSION, migrations} = __m["infrastructure/db/schema"];
+const {notify} = __m["core/notify"];
 
 let opening = null;
 
@@ -85,13 +214,13 @@ function openDB() {
     const req = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
     req.onupgradeneeded = (event) => upgrade(event, req.result);
     // التحديث معلّق لأن نافذة أخرى للنظام ما زالت تفتح الإصدار القديم: يكتمل الفتح تلقائياً حين تُغلق
-    req.onblocked = () => alert('أغلق بقية نوافذ النظام المفتوحة في المتصفح ليكتمل تحديث قاعدة البيانات.');
+    req.onblocked = () => notify('أغلق بقية نوافذ النظام المفتوحة في المتصفح ليكتمل تحديث قاعدة البيانات.');
     req.onsuccess = () => {
       const db = req.result;
       db.onversionchange = () => {
         db.close();
         opening = null;
-        alert('تم تحديث النظام في تبويب آخر، أعد تحميل الصفحة.');
+        notify('تم تحديث النظام في تبويب آخر، أعد تحميل الصفحة.');
       };
       db.onclose = () => { opening = null; }; // أغلقها المتصفح من نفسه (نفاد التخزين أو مسح البيانات): يُعاد الفتح عند أول طلب
       resolve(db);
@@ -533,23 +662,72 @@ return {toLatinDigits, normalizePhone, phoneForUpdate, normText};
 __m["ui/ui"] = (() => {
 const {el} = __m["core/dom"];
 let layer = null, prevFocus = null;
-const onKey = e => { if (e.key === 'Escape') closeModal(); };
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),'
+  + '[tabindex]:not([tabindex="-1"])';
+const onKey = e => {
+  if (e.key === 'Escape') { closeModal(); return; }
+  if (e.key !== 'Tab' || !layer) return;
+  const nodes = [...layer.querySelectorAll(FOCUSABLE)].filter(n => !n.hidden && n.offsetParent !== null);
+  if (!nodes.length) return;
+  const first = nodes[0], last = nodes[nodes.length - 1];
+  if (!layer.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+};
 const isModalOpen = () => !!layer;
-function closeModal() { if (!layer) return; layer.remove(); layer = null; document.removeEventListener('keydown', onKey); prevFocus?.focus?.(); }
-/** نافذة منبثقة: Esc أو النقر خارجها يغلقها. */
+function closeModal() {
+  if (!layer) return;
+  layer.remove(); layer = null;
+  document.removeEventListener('keydown', onKey);
+  prevFocus?.focus?.();
+}
+/** نافذة منبثقة: Esc أو النقر خارجها يغلقها، والتركيز محصور داخلها ويعود لما كان عليه عند الإغلاق. */
 function openModal(title, content, { wide = false } = {}) {
   closeModal(); prevFocus = document.activeElement;
-  const box = el('div', { className: 'modal' + (wide ? ' wide' : '') }, el('div', { className: 'modal-head' }, el('h3', { textContent: title }), el('button', { className: 'x', type: 'button', textContent: '×', title: 'إغلاق (Esc)', onclick: closeModal })), content);
+  const heading = el('h3', { textContent: title, id: 'modal-title' });
+  const x = el('button', { className: 'x', type: 'button', textContent: '×', title: 'إغلاق (Esc)', onclick: closeModal });
+  const box = el('div', { className: 'modal' + (wide ? ' wide' : '') }, el('div', { className: 'modal-head' }, heading, x), content);
+  box.querySelector('.x').setAttribute('aria-label', 'إغلاق');
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-labelledby', 'modal-title');
   layer = el('div', { className: 'modal-layer no-print', onmousedown: e => { if (e.target === layer) closeModal(); } }, box);
-  document.body.append(layer); document.addEventListener('keydown', onKey); return box;
+  document.body.append(layer); document.addEventListener('keydown', onKey);
+  // التركيز على أول حقل إدخال إن وُجد (وإلا زر الإغلاق) ما لم تكن الشاشة قد ركّزت عنصراً بنفسها
+  setTimeout(() => {
+    if (layer && !layer.contains(document.activeElement)) (layer.querySelector('input,select,textarea') || x).focus();
+  }, 0);
+  return box;
 }
-function toast(msg) {
-  const t = el('div', { className: 'toast no-print', textContent: msg }); document.body.append(t);
-  setTimeout(() => t.classList.add('show'), 10); setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 3800);
+let currentToast = null;
+/** إشعار قصير أسفل الشاشة (يُقرأ لقارئ الشاشة). actionText/onAction يضيفان زراً داخل الإشعار (مثل «تراجع»). */
+function toast(msg, { actionText, onAction, ms } = {}) {
+  currentToast?.close();
+  const node = el('div', { className: 'toast no-print' }, el('span', { textContent: msg }));
+  node.setAttribute('role', 'status');
+  node.setAttribute('aria-live', 'polite');
+  let closed = false, timer;
+  const close = () => {
+    if (closed) return;
+    closed = true; clearTimeout(timer);
+    node.classList.remove('show'); setTimeout(() => node.remove(), 300);
+    if (currentToast?.node === node) currentToast = null;
+  };
+  const run = async () => { close(); await onAction?.(); };
+  if (actionText) node.append(el('button', { type: 'button', className: 'toast-act', textContent: actionText, onclick: run }));
+  document.body.append(node);
+  setTimeout(() => node.classList.add('show'), 10);
+  timer = setTimeout(close, ms ?? (actionText ? 9000 : 3800));
+  currentToast = { node, close };
+}
+/** إشعار بنتيجة عملية مع زر «تراجع» يستدعي onUndo (بديل سؤال التأكيد قبل الحذف). */
+function toastUndo(message, onUndo) {
+  toast(message, {
+    actionText: 'تراجع',
+    onAction: async () => { try { await onUndo(); toast('تم التراجع ✓'); } catch (e) { toast(`تعذّر التراجع: ${e.message}`); } },
+  });
 }
 function icon(d) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ic'); const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', d); s.append(p); return s; }
 
-return {isModalOpen, closeModal, openModal, toast, icon};
+return {isModalOpen, closeModal, openModal, toast, toastUndo, icon};
 })();
 __m["shell/router"] = (() => {
 // التوجيه بالـ hash وبناء القائمة الجانبية. لا يعرف أي ميزة بالاسم: الميزات تسجّل نفسها عبر registerFeatures().
@@ -622,7 +800,11 @@ function buildNav(container) {
 }
 
 function markActive(navPath) {
-  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.path === navPath));
+  document.querySelectorAll('#nav a').forEach((a) => {
+    const on = a.dataset.path === navPath;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('open', !!n.querySelector('a.active')));
 }
 
@@ -659,6 +841,7 @@ function navigate() {
 return {registerFeatures, buildNav, navigate};
 })();
 __m["features/quickAccess/quick"] = (() => {
+const {confirmDialog} = __m["ui/dialog"];
 const {el} = __m["core/dom"];
 const {getAll} = __m["infrastructure/db/store"];
 const {addPayment} = __m["infrastructure/repositories/ledgerRepository"];
@@ -737,7 +920,7 @@ async function openCollect(customerId, invoiceId = null) {
       const p = { opId, invoiceId: target.value || null, customerId: c.id, amountPiastres: parsePiastres(amt.value), paidAt: date.value, method, treasuryId: 'main', receiptNo: rc.value.trim() || null, notes: nt.value.trim() || null };
       const errs = validatePayment(p); if (errs.length) throw new Error(errs.join('، '));
       const rem = p.invoiceId ? remOf(p.invoiceId) : null;
-      if (rem !== null && p.amountPiastres > rem && !confirm(`المبلغ أكبر من المتبقي على الفاتورة (${formatEGP(rem)}). سيتحول الفرق إلى رصيد دائن للعميل. هل تريد المتابعة؟`)) { btn.disabled = false; return; }
+      if (rem !== null && p.amountPiastres > rem && !(await confirmDialog({ title: 'مبلغ أكبر من المتبقي', message: `المبلغ أكبر من المتبقي على الفاتورة (${formatEGP(rem)}).\nسيتحول الفرق إلى رصيد دائن للعميل.`, confirmText: 'متابعة التحصيل' }))) { btn.disabled = false; return; }
       const r = await addPayment(p); if (r.duplicate) throw new Error('هذه الدفعة سُجّلت من قبل');
       closeModal(); toast(`تم تحصيل ${formatEGP(p.amountPiastres)} من ${c.name}`); navigate();
     } catch (x) { err.textContent = x.message; btn.disabled = false; }
@@ -1064,6 +1247,7 @@ function deleteMerchantInvoiceForever(id) {
 return {deleteInvoiceForever, deleteCustomerForever, deleteExpenseForever, deleteCarpenterForever, deleteMerchantForever, deleteMerchantInvoiceForever};
 })();
 __m["features/invoices/invoiceDelete"] = (() => {
+const {confirmDialog, alertDialog} = __m["ui/dialog"];
 const {deleteInvoiceForever} = __m["infrastructure/repositories/purgeRepository"];
 const {formatEGP, formatDate} = __m["core/formatters"];
 const {toast} = __m["ui/ui"];
@@ -1073,13 +1257,13 @@ async function openDeleteInvoice(inv, customerName, t, onDone) {
   const paid = t.paid > 0 ? ` ودفعاتها (${formatEGP(t.paid)}) وقيودها في الخزينة` : '';
   const message = `حذف فاتورة «${customerName || '—'}» بتاريخ ${formatDate(inv.invoiceDate)} وإجماليها ${formatEGP(t.net)} نهائياً؟\n`
     + `ستُمحى مع بنودها${paid} وكل سجلاتها من النظام كأنها لم تكن، ولا يمكن التراجع.`;
-  if (!confirm(message)) return;
+  if (!(await confirmDialog({ title: 'حذف فاتورة', message, confirmText: 'حذف نهائياً', danger: true }))) return;
   try {
     await deleteInvoiceForever(inv.id);
     toast('تم حذف الفاتورة نهائياً');
     onDone?.();
   } catch (error) {
-    alert(error.message);
+    await alertDialog({ title: 'تعذّر الحذف', message: error.message });
   }
 }
 
@@ -1088,14 +1272,15 @@ return {openDeleteInvoice};
 __m["features/expenses/carpentersPanel"] = (() => {
 // حسابات النجارين: قائمة بكل النجارين مع تسديد سريع من السطر نفسه، وفتح الحساب الكامل عند الحاجة.
 // الدفع مقدماً هو الأصل: يُسدَّد للنجار قبل التنفيذ، ثم تُسجَّل البنود التي صمّمها فتُخصم من رصيده المقدَّم.
+const {confirmDialog} = __m["ui/dialog"];
 const {el} = __m["core/dom"];
 const {getAll, getKV, setKV} = __m["infrastructure/db/store"];
 const {addMoney} = __m["infrastructure/repositories/ledgerRepository"];
 const {deleteCarpenterForever, deleteExpenseForever} = __m["infrastructure/repositories/purgeRepository"];
-const {formatEGP, formatDate, parsePiastres, localToday, uid} = __m["core/formatters"];
+const {formatEGP, formatDate, parsePiastres, localToday, uid, moneyInputText} = __m["core/formatters"];
 const {CARPENTER_PARTS_KEY, CARPENTER_PIECES, carpenterAccount, carpenterKey, carpenterPayments, carpentersFrom,
   lastPartRate, partsFor, validateCarpenterName, validateWorkLines, workTitle, workTotal,} = __m["domain/carpenters"];
-const {toast} = __m["ui/ui"];
+const {toast, toastUndo} = __m["ui/ui"];
 const {navigate} = __m["shell/router"];
 
 let selectedId = null; // النجار المفتوح حسابه (null = القائمة)
@@ -1225,13 +1410,14 @@ function partLine(carpenter, piece, name, hooks) {
   });
   const known = custom ? null : lastPartRate(carpenter, piece, name);
   const rate = field('cp-m', {
-    placeholder: 'الأجر', inputMode: 'decimal', title: 'أجر القطعة (ج.م)', value: draft.rate ?? (known ? String(known / 100) : ''),
+    placeholder: 'الأجر', inputMode: 'decimal', title: 'أجر القطعة (ج.م)', value: draft.rate ?? (known ? moneyInputText(known) : ''),
   });
   const sub = el('output', { className: 'cp-sub' });
   const add = el('button', { className: 'btn sm cp-add1', type: 'button', textContent: 'إضافة', onclick: () => hooks.add(self) });
   // خانة الحذف محجوزة في كل سطر: ظهور زر الحذف لا يحرّك زر الإضافة ولا باقي الخانات
   const del = custom ? el('button', {
-    className: 'cp-del', type: 'button', textContent: '✕', title: 'حذف هذا البند', onclick: () => hooks.remove(self),
+    className: 'cp-del', type: 'button', textContent: '✕', title: 'حذف هذا البند', ariaLabel: 'حذف هذا البند',
+    onclick: () => hooks.remove(self),
   }) : el('span', { className: 'cp-del-slot' });
   const node = el('div', { className: 'cp-part' + (custom ? ' custom' : '') },
     nameBox, el('span', { className: 'cp-eq', textContent: '=' }), count, rate, sub, add, del);
@@ -1290,17 +1476,21 @@ function workRow(carpenter, date, run, customParts) {
   return el('form', { className: 'cp-row cp-form', onsubmit: (e) => e.preventDefault() }, box);
 }
 
+/** زر أيقونة بلا نص: يُعطى اسماً يقرؤه قارئ الشاشة ويظهر كتلميح. */
+const labelled = (node, text) => { node.setAttribute('aria-label', text); node.title = text; return node; };
+
 /** دفعات التسديد بالتواريخ (الأحدث أولاً) مع إجماليها. */
 function paymentsTable(carpenter, expenses, run, root) {
   const pays = carpenterPayments(carpenter, expenses).sort(sortNewest);
   if (!pays.length) return el('div', { className: 'empty', textContent: 'لا توجد دفعات تسديد بعد.' });
   const drop = (e) => run(async () => {
-    if (!confirm(`حذف دفعة ${money(e.amountPiastres)} نهائياً؟ ستُمحى من حساب النجار ومن الخزينة كأنها لم تكن.`)) return;
+    const message = `حذف دفعة ${money(e.amountPiastres)} نهائياً؟\nستُمحى من حساب النجار ومن الخزينة كأنها لم تكن.`;
+    if (!(await confirmDialog({ title: 'حذف دفعة', message, confirmText: 'حذف نهائياً', danger: true }))) return;
     await deleteExpenseForever(e.id);
   }, () => reloadPage(root));
   const tr = (e) => el('tr', { className: 'cp-pay' }, el('td', { className: 'd', textContent: formatDate(e.date) }),
     el('td', { className: 'm', textContent: money(e.amountPiastres) }),
-    el('td', { className: 'x' }, button('✕', drop(e), 'btn sm danger')));
+    el('td', { className: 'x' }, labelled(button('✕', drop(e), 'btn sm danger'), 'حذف هذه الدفعة')));
   const sum = pays.reduce((s, e) => s + e.amountPiastres, 0);
   const foot = el('tr', { className: 'cp-sum' }, el('td', { className: 'd', textContent: `الإجمالي (${pays.length} دفعة)` }),
     el('td', { className: 'm', textContent: money(sum) }), el('td', { className: 'x' }));
@@ -1308,17 +1498,22 @@ function paymentsTable(carpenter, expenses, run, root) {
 }
 
 /** ما صمّمه النجار بالتواريخ (الأحدث أولاً). */
-function workTable(carpenter, run) {
+function workTable(carpenter, run, root) {
   const rows = [...(carpenter.work || [])].sort(sortNewest);
   if (!rows.length) return el('div', { className: 'empty', textContent: 'لم تُسجَّل تصميمات بعد.' });
   const drop = (w) => run(async () => {
-    if (!confirm(`حذف «${workTitle(w)} × ${w.count}»؟`)) return;
     const fresh = await readCarpenter(carpenter.id);
     await saveCarpenter({ ...fresh, work: fresh.work.filter((x) => x.id !== w.id) });
+    toastUndo(`تم حذف «${workTitle(w)} × ${w.count}»`, async () => {
+      const current = await readCarpenter(carpenter.id);
+      await saveCarpenter({ ...current, work: [...current.work, w] });
+      reloadPage(root);
+    });
   });
   const tr = (w) => el('tr', {}, el('td', { className: 'd', textContent: formatDate(w.date) }),
     el('td', { className: 't', textContent: `${workTitle(w)} × ${w.count}  (${money(w.unitPiastres)} للقطعة)` }),
-    el('td', { className: 'm', textContent: money(workTotal(w)) }), el('td', { className: 'x' }, button('✕', drop(w), 'btn sm danger')));
+    el('td', { className: 'm', textContent: money(workTotal(w)) }),
+    el('td', { className: 'x' }, labelled(button('✕', drop(w), 'btn sm danger'), 'حذف هذا التسجيل')));
   return el('table', { className: 'cp-hist work' }, el('tbody', {}, ...rows.map(tr)));
 }
 
@@ -1327,7 +1522,7 @@ const dropCarpenter = (carpenter, expenses, run, root) => run(async () => {
   const paid = carpenterPayments(carpenter, expenses).length;
   const text = `حذف النجار «${carpenter.name}» نهائياً مع ${(carpenter.work || []).length} تسجيل تصميم و${paid} دفعة؟`
     + '\nستُمحى دفعاته من الخزينة أيضاً كأنها لم تكن، ولا يمكن التراجع.';
-  if (!confirm(text)) return;
+  if (!(await confirmDialog({ title: 'حذف نجار', message: text, confirmText: 'حذف نهائياً', danger: true }))) return;
   await deleteCarpenterForever(carpenter.id);
   selectedId = null;
   toast('تم حذف النجار');
@@ -1343,7 +1538,7 @@ function accountView(root, carpenter, expenses, customParts, run) {
   return [head, summary(account), el('div', { className: 'cp-date' }, el('span', { textContent: 'التاريخ:' }), date),
     payRow(carpenter, account, date, run, root), workRow(carpenter, date, run, customParts),
     el('h4', { className: 'cp-sec', textContent: 'دفعات التسديد' }), paymentsTable(carpenter, expenses, run, root),
-    el('h4', { className: 'cp-sec', textContent: 'ما صمّمه النجار' }), workTable(carpenter, run),
+    el('h4', { className: 'cp-sec', textContent: 'ما صمّمه النجار' }), workTable(carpenter, run, root),
     button('حذف هذا النجار نهائياً', dropCarpenter(carpenter, expenses, run, root), 'btn danger sm')];
 }
 
@@ -1390,14 +1585,23 @@ const btn = (t, f, cls = 'btn sm') => el('button', { className: cls, type: 'butt
 const hero = mode => el('button', { className: 'hero-search', type: 'button', onclick: () => openPalette(mode) }, icon('M21 21l-4.3-4.3M10.5 18a7.5 7.5 0 110-15 7.5 7.5 0 010 15z'), el('span', { textContent: 'ابحث عن عميل بالاسم أو رقم الهاتف…' }));
 const chipFor = rem => el('span', { className: 'chip ' + (rem > 0 ? 'due' : 'ok'), textContent: rem > 0 ? `متبقي ${formatEGP(rem)}` : 'مسددة' });
 
+/** أيقونات بلاطات الرئيسية. فاتورة جديدة وتحصيل دفعة مكرران في الشريط العلوي، فيُخفيان على الحاسوب (dup) ويبقيان على الجوال. */
+const TILE_ICONS = {
+  invoice: 'M6 3h9l4 4v14H6zM14 3v5h5M12 11v6M9 14h6',
+  collect: 'M3 7h18v10H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM6 10v4M18 10v4',
+  customers: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6',
+  expenses: 'M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 016 0v2',
+  treasury: 'M3 9l1-5h16l1 5M5 9v11h14V9M10 14h4',
+};
+
 async function renderDashboard(v) {
   const d = await loadAll(), rows = d.c.map(c => ({ c, ...custData(d, c) })), due = rows.filter(r => r.balance > 0).sort((a, b) => b.balance - a.balance);
   const paidTotal = d.p.filter(p => p.status === 'active').reduce((s, p) => s + p.amountPiastres, 0);
   const day = new Date().toISOString().slice(0, 10), todayTotal = d.p.filter(p => p.status === 'active' && p.paidAt === day).reduce((s, p) => s + p.amountPiastres, 0);
-  const tile = (t, href, f) => el('a', { className: 'tile', href: href || '#', onclick: f ? e => { e.preventDefault(); f(); } : null }, el('b', { textContent: t }));
+  const tile = (t, href, f, path, dup = false) => el('a', { className: 'tile' + (dup ? ' dup' : ''), href: href || '#', onclick: f ? e => { e.preventDefault(); f(); } : null }, icon(path), el('b', { textContent: t }));
   const cname = Object.fromEntries(d.c.map(c => [c.id, c.name])), latest = [...d.i].sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || b.createdAt.localeCompare(a.createdAt)).slice(0, 6);
   v.append(
-    el('div', { className: 'tiles' }, tile('فاتورة جديدة', '#/invoices/new'), tile('تحصيل دفعة', null, () => openPalette('collect')), tile('العملاء', '#/customers'), tile('المصروفات', '#/expenses'), tile('الخزينة', '#/treasury')),
+    el('div', { className: 'tiles' }, tile('فاتورة جديدة', '#/invoices/new', null, TILE_ICONS.invoice, true), tile('تحصيل دفعة', null, () => openPalette('collect'), TILE_ICONS.collect, true), tile('العملاء', '#/customers', null, TILE_ICONS.customers), tile('المصروفات', '#/expenses', null, TILE_ICONS.expenses), tile('الخزينة', '#/treasury', null, TILE_ICONS.treasury)),
     el('div', { className: 'grid' }, kpi('إجمالي المستحق على العملاء', formatEGP(due.reduce((s, r) => s + r.balance, 0))), kpi('إجمالي المدفوع من العملاء', formatEGP(paidTotal)), kpi('تحصيل اليوم', formatEGP(todayTotal)), kpi('العملاء', String(d.c.length)), kpi('الفواتير', String(d.i.length))),
     el('div', { className: 'cols2 with-cp' },
       el('div', { className: 'card' }, el('h3', { textContent: 'أعلى المديونيات' }), tbl(['العميل', 'المستحق', ''], due.slice(0, 6).map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id))]), 'لا توجد مديونيات.')),
@@ -1429,6 +1633,7 @@ async function renderCollectPage(v, params) {
 return {renderDashboard, renderProfile, renderCollectPage};
 })();
 __m["features/finance/finance"] = (() => {
+const {promptDialog} = __m["ui/dialog"];
 const {el} = __m["core/dom"];
 const {getAll, get} = __m["infrastructure/db/store"];
 const {addMoney, reverseRecord} = __m["infrastructure/repositories/ledgerRepository"];
@@ -1472,7 +1677,7 @@ async function renderTreasury(v) {
   const reversed = new Set(txs.filter(t => t.type === 'reversal').map(t => t.refId)), err = el('div', { className: 'err' });
   const guard = f => async () => { err.textContent = ''; try { await f(); navigate(); } catch (e) { err.textContent = e.message; } };
   const form = (kind, title) => {
-    const date = el('input', { type: 'date', value: today() }), cat = el('input', { placeholder: 'مصدر الإيراد' }), amt = el('input', { placeholder: 'المبلغ بالجنيه' }), nt = el('input', { placeholder: 'ملاحظات' });
+    const date = el('input', { type: 'date', value: today() }), cat = el('input', { placeholder: 'مصدر الإيراد' }), amt = el('input', { placeholder: 'المبلغ بالجنيه', inputMode: 'decimal' }), nt = el('input', { placeholder: 'ملاحظات' });
     return el('div', { className: 'card no-print' }, el('h3', { textContent: title }), el('div', { className: 'row' }, lab('التاريخ', date), cat, amt, nt, el('button', { className: 'btn', textContent: 'تسجيل', onclick: guard(async () => {
       if (!cat.value.trim()) throw new Error('البند مطلوب'); const a = parsePiastres(amt.value); if (a <= 0) throw new Error('المبلغ يجب أن يكون أكبر من صفر'); if (!date.value) throw new Error('التاريخ مطلوب');
       await addMoney(kind, { date: date.value, category: cat.value.trim(), amountPiastres: a, notes: nt.value.trim(), treasuryId: 'main' }); }) })));
@@ -1480,7 +1685,7 @@ async function renderTreasury(v) {
   const label = { receipt: 'مقبوضات', expense: 'مصروف', income: 'إيراد', reversal: 'قيد عكسي' };
   txs.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   const rows = txs.map(t => [t.date, label[t.type] || t.type, t.label || '', (cashSign(t) < 0 ? '−' : '+') + formatEGP(t.amountPiastres),
-    t.type !== 'reversal' && !reversed.has(t.refId) ? el('button', { className: 'btn danger no-print', textContent: 'إلغاء بقيد عكسي', onclick: guard(async () => { const r = prompt('سبب الإلغاء (مطلوب):'); if (r === null) throw new Error(''); await reverseRecord(t.refType, t.refId, r); }) }) : (t.type === 'reversal' ? '' : 'ملغاة')]);
+    t.type !== 'reversal' && !reversed.has(t.refId) ? el('button', { className: 'btn danger no-print', textContent: 'إلغاء بقيد عكسي', onclick: guard(async () => { const r = await promptDialog({ title: 'إلغاء بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الحركة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الحركة', danger: true }); if (r === null) throw new Error(''); await reverseRecord(t.refType, t.refId, r); }) }) : (t.type === 'reversal' ? '' : 'ملغاة')]);
   v.append(el('div', { className: 'grid' }, kpi('رصيد الخزينة الرئيسية', formatEGP(treasuryBalance(txs)))),
     form('income', 'تسجيل إيراد آخر'), err, el('div', { className: 'card' }, el('h3', { textContent: 'حركة الخزينة' }), tbl(['التاريخ', 'النوع', 'البيان', 'المبلغ', ''], rows, 'لا توجد حركات.')));
 }
@@ -1574,6 +1779,7 @@ async function updateCustomer(id, input) {
 return {addCustomer, updateCustomer};
 })();
 __m["features/customers/customers"] = (() => {
+const {confirmDialog} = __m["ui/dialog"];
 const {getAll, getByIndex} = __m["infrastructure/db/store"];
 const {addCustomer, updateCustomer} = __m["infrastructure/repositories/customerRepository"];
 const {deleteCustomerForever} = __m["infrastructure/repositories/purgeRepository"];
@@ -1612,7 +1818,7 @@ async function renderCustomers(v, params) {
         const count = (await getByIndex('invoices', 'customerId', c.id)).length;
         const linked = count ? ` مع ${count} فاتورة وكل دفعاتها وحساباتها` : '';
         const warning = `حذف العميل «${c.name}» نهائياً${linked}؟\nستُمحى كأنها لم تكن من النظام، ولا يمكن التراجع.`;
-        if (!confirm(warning)) return;
+        if (!(await confirmDialog({ title: 'حذف عميل', message: warning, confirmText: 'حذف نهائياً', danger: true }))) return;
         try { await deleteCustomerForever(c.id); all = all.filter(x => x.id !== c.id); if (editing?.id === c.id) setMode(null); draw(); }
         catch (x) { err.textContent = x.message; }
       } }))))));
@@ -2481,37 +2687,51 @@ const today = () => new Date().toISOString().slice(0, 10);
 return {clause, today};
 })();
 __m["features/invoices/editor/customerPicker"] = (() => {
-// اختيار العميل في شاشة الفاتورة: بحث، قائمة، وإدخال عميل جديد/يدوي مع كشف التكرار.
+// اختيار العميل في شاشة الفاتورة: مربع بحث واحد بقائمة نتائج (combobox) وخيار «عميل جديد» داخل القائمة نفسها.
+// يدعم لوحة المفاتيح (↑ ↓ Enter Esc) وقارئ الشاشة، ويكشف تكرار العميل عند الحفظ.
 const {el} = __m["core/dom"];
 const {normText, normalizePhone, toLatinDigits} = __m["core/validators"];
 const {lab} = __m["ui/controls"];
+const {confirmDialog} = __m["ui/dialog"];
 
-const MANUAL = '__manual__';
+const MAX_SHOWN = 30;
+const NEW = 'new';
 const digitsOf = (text) => toLatinDigits(text).replace(/\D/g, '');
+const labelOf = (c) => `${c.name}${c.phone ? ' — ' + c.phone : ''}`;
+let comboSeq = 0;
 
 /**
  * options: { customers, exceptional, editing, paymentsLocked, preselectId, onChange }
- *  - exceptional: فاتورة استثنائية (الهاتف اختياري، والعميل اليدوي هو الخيار الأول)
+ *  - exceptional: فاتورة استثنائية (الهاتف اختياري، والعميل اليدوي هو الخيار الأول والافتراضي)
  *  - editing: فاتورة قائمة (لا إضافة عميل جديد)، وpaymentsLocked يمنع تغيير العميل بعد وجود دفعات
- * يعيد { fields, manualBox, current(), resolve() }.
+ * يعيد { fields, manualBox, current(), resolve() } — resolve() غير متزامنة لأنها قد تسأل عن عميل مكرر.
  */
 function createCustomerPicker({ customers, exceptional, editing, paymentsLocked, preselectId, onChange }) {
   const manualAllowed = !editing;
   const phoneRequired = !exceptional;
+  const manualText = exceptional ? '— إدخال اسم عميل يدوياً —' : '＋ عميل جديد';
+  const id = `cust-combo-${++comboSeq}`;
 
-  const optionsFor = (query) => {
-    const text = normText(query);
-    const digits = digitsOf(query);
-    const manualLabel = exceptional ? '— إدخال اسم عميل يدوياً —' : '＋ عميل جديد…';
-    const manual = manualAllowed ? [el('option', { value: MANUAL, textContent: manualLabel })] : [];
-    const found = customers
-      .filter((c) => !text || normText(c.name).includes(text) || (digits && (c.phone || '').includes(digits)))
-      .map((c) => el('option', { value: c.id, textContent: `${c.name} ${c.phone || ''}` }));
-    return exceptional ? [...manual, ...found] : [...found, ...manual];
-  };
+  let selected = null;     // { id } لعميل موجود، أو NEW، أو null (لم يُختر بعد)
+  let entries = [];        // عناصر القائمة المعروضة حالياً
+  let active = -1;         // العنصر المظلَّل بلوحة المفاتيح
 
-  const select = el('select', {}, ...optionsFor(''));
-  const find = el('input', { type: 'search', placeholder: 'اكتب الاسم أو الهاتف…' });
+  // ---- العناصر ----
+  const input = el('input', {
+    className: 'combo-input', type: 'text', placeholder: 'ابحث بالاسم أو الهاتف…', autocomplete: 'off', spellcheck: false, id: `${id}-in`,
+  });
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-expanded', 'false');
+  input.setAttribute('aria-controls', `${id}-list`);
+  const clear = el('button', { className: 'combo-clear', type: 'button', textContent: '×', hidden: true });
+  clear.setAttribute('aria-label', 'تغيير العميل');
+  clear.title = 'تغيير العميل';
+  const list = el('ul', { className: 'combo-list', id: `${id}-list`, hidden: true });
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', 'نتائج البحث عن العميل');
+  const combo = el('div', { className: 'combo' }, input, clear, list);
+
   const nameInput = el('input', { placeholder: 'اسم العميل' });
   const phoneInput = el('input', { placeholder: phoneRequired ? '11 رقماً' : '11 رقماً (اختياري)', inputMode: 'numeric', maxLength: 11 });
   const manualBox = el('div', { className: 'new-cust' },
@@ -2519,59 +2739,144 @@ function createCustomerPicker({ customers, exceptional, editing, paymentsLocked,
       lab(exceptional ? 'اسم العميل' : 'اسم العميل الجديد', nameInput),
       lab(phoneRequired ? 'رقم الهاتف (11 رقماً)' : 'رقم الهاتف', phoneInput)));
 
-  if (preselectId && customers.some((c) => c.id === preselectId)) select.value = preselectId;
-  if (editing) {
-    select.value = editing.customerId;
-    if (paymentsLocked) { select.disabled = true; select.title = 'لا يمكن تغيير العميل بعد تسجيل دفعات'; }
-  }
+  // ---- القائمة ----
+  const customerById = (cid) => customers.find((c) => c.id === cid);
 
-  let lastExisting = select.value;
-  const toggle = el('button', { className: 'btn light cust-toggle', type: 'button' });
-  const sync = () => {
-    const manual = select.value === MANUAL;
-    manualBox.hidden = !manual;
-    toggle.textContent = manual ? (customers.length ? '× اختيار عميل موجود' : '') : '＋ عميل جديد';
-    toggle.hidden = !manualAllowed || exceptional || (manual && !customers.length);
+  const entriesFor = (query) => {
+    const text = normText(query), digits = digitsOf(query);
+    const found = customers
+      .filter((c) => !text || normText(c.name).includes(text) || (digits && (c.phone || '').includes(digits)))
+      .slice(0, MAX_SHOWN).map((customer) => ({ kind: 'customer', customer }));
+    const manual = manualAllowed ? [{ kind: NEW, query: query.trim() }] : [];
+    return exceptional ? [...manual, ...found] : [...found, ...manual];
   };
-  const firstExisting = () => (select.options[0]?.value === MANUAL ? (select.options[1]?.value ?? MANUAL) : select.options[0].value);
 
-  toggle.onclick = () => {
-    if (select.value === MANUAL) {
-      const canRestore = lastExisting !== MANUAL && [...select.options].some((o) => o.value === lastExisting);
-      select.value = canRestore ? lastExisting : firstExisting();
-    } else { lastExisting = select.value; select.value = MANUAL; }
-    sync();
-    onChange();
-    if (select.value === MANUAL) nameInput.focus();
+  const optionNode = (entry, index) => {
+    const li = el('li', { className: 'combo-opt', id: `${id}-o${index}` });
+    li.setAttribute('role', 'option');
+    li.setAttribute('aria-selected', String(index === active));
+    li.dataset.index = String(index);
+    if (entry.kind === NEW) {
+      li.classList.add('new');
+      li.textContent = exceptional || !entry.query ? manualText : `＋ عميل جديد «${entry.query}»`;
+    } else {
+      const phone = entry.customer.phone ? el('span', { className: 'ph', textContent: entry.customer.phone }) : '';
+      li.append(el('b', { textContent: entry.customer.name }), phone);
+    }
+    return li;
   };
-  select.onchange = () => { if (select.value !== MANUAL) lastExisting = select.value; sync(); onChange(); };
 
-  /** ما كُتب في البحث يُنقل لحقول العميل الجديد: 11 رقماً = هاتف، وإلا نص بلا أرقام = اسم. */
-  const prefillFromSearch = () => {
-    const text = find.value.trim();
-    const digits = digitsOf(text);
-    if (digits.length === 11) {
-      if (!phoneInput.value) phoneInput.value = digits;
-    } else if (text && !digits && !nameInput.value) {
-      nameInput.value = text;
+  const placeList = () => {
+    // القائمة ثابتة الموضع (fixed) كي لا تقصّها بطاقة الصفحة، وتنقلب للأعلى إن ضاق المكان تحتها
+    const rect = input.getBoundingClientRect();
+    const below = innerHeight - rect.bottom;
+    Object.assign(list.style, { left: `${rect.left}px`, width: `${rect.width}px` });
+    if (below < 240 && rect.top > below) {
+      Object.assign(list.style, { top: 'auto', bottom: `${innerHeight - rect.top + 4}px`, maxHeight: `${Math.min(280, rect.top - 12)}px` });
+    } else {
+      Object.assign(list.style, { bottom: 'auto', top: `${rect.bottom + 4}px`, maxHeight: `${Math.min(280, below - 12)}px` });
     }
   };
-  find.oninput = () => {
-    const keep = select.value;
-    select.replaceChildren(...optionsFor(find.value));
-    if ([...select.options].some((o) => o.value === keep)) select.value = keep;
-    else select.selectedIndex = exceptional && select.options.length > 1 ? 1 : 0;
-    sync();
-    if (select.value === MANUAL && !exceptional) prefillFromSearch();
-    onChange();
+
+  const paint = () => {
+    list.replaceChildren(...entries.map(optionNode));
+    if (manualAllowed && !entries.some((e) => e.kind === 'customer') && input.value.trim() && selected === null) {
+      const none = el('li', { className: 'combo-none', textContent: 'لا يوجد عميل مطابق' });
+      none.setAttribute('role', 'presentation');
+      list.prepend(none);
+    }
+    const current = active >= 0 ? list.querySelector(`#${id}-o${active}`) : null;
+    if (!current) { input.removeAttribute('aria-activedescendant'); return; }
+    input.setAttribute('aria-activedescendant', current.id);
+    current.scrollIntoView({ block: 'nearest' });
   };
+
+  const open = (query) => {
+    entries = entriesFor(query);
+    active = entries.findIndex((e) => e.kind === 'customer');
+    if (active < 0) active = entries.length ? 0 : -1;
+    paint();
+    list.hidden = !entries.length;
+    input.setAttribute('aria-expanded', String(!list.hidden));
+    if (!list.hidden) { placeList(); addEventListener('resize', placeList); addEventListener('scroll', placeList, true); }
+  };
+  const close = () => {
+    list.hidden = true; active = -1;
+    input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant');
+    removeEventListener('resize', placeList); removeEventListener('scroll', placeList, true);
+  };
+
+  // ---- الحالة ----
+  const sync = () => {
+    manualBox.hidden = selected !== NEW;
+    clear.hidden = !selected || !!paymentsLocked;
+    combo.classList.toggle('has-value', !!selected);
+  };
+
+  /** ما كُتب في البحث يُنقل لحقول العميل الجديد: 11 رقماً = هاتف، وإلا نص بلا أرقام = اسم. */
+  const prefillFromSearch = (query) => {
+    const text = query.trim(), digits = digitsOf(text);
+    if (digits.length === 11) { if (!phoneInput.value) phoneInput.value = digits; }
+    else if (text && !digits && !nameInput.value) nameInput.value = text;
+  };
+
+  const choose = (entry) => {
+    const query = input.value;
+    if (entry.kind === NEW) {
+      selected = NEW;
+      if (!exceptional) prefillFromSearch(query);
+      input.value = manualText;
+    } else {
+      selected = { id: entry.customer.id };
+      input.value = labelOf(entry.customer);
+    }
+    close(); sync(); onChange();
+    if (selected === NEW) nameInput.focus();
+  };
+
+  const reset = () => {
+    selected = null; input.value = ''; sync(); onChange(); input.focus(); open('');
+  };
+
+  input.oninput = () => {
+    if (selected !== null) selected = null;   // الكتابة تلغي الاختيار الحالي وتعود للبحث
+    sync(); open(input.value); onChange();
+  };
+  input.onfocus = () => { if (!paymentsLocked) { if (selected) input.select(); open(selected ? '' : input.value); } };
+  input.onblur = () => close();
+  input.onkeydown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (list.hidden) { open(selected ? '' : input.value); return; }
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length;
+      paint();
+    } else if (e.key === 'Enter') {
+      if (!list.hidden && active >= 0) { e.preventDefault(); choose(entries[active]); } else e.preventDefault();
+    } else if (e.key === 'Escape') {
+      if (!list.hidden) { e.preventDefault(); e.stopPropagation(); close(); }
+    }
+  };
+  // mousedown (لا click) مع منع الافتراضي: يبقى التركيز في الحقل فلا تُغلق القائمة قبل الاختيار
+  list.onmousedown = (e) => {
+    e.preventDefault();
+    const node = e.target.closest('.combo-opt');
+    if (node) choose(entries[Number(node.dataset.index)]);
+  };
+  clear.onclick = reset;
   phoneInput.oninput = () => { phoneInput.value = digitsOf(phoneInput.value).slice(0, 11); onChange(); };
   nameInput.oninput = onChange;
+
+  // ---- الحالة الابتدائية ----
+  const initial = editing ? editing.customerId : preselectId;
+  if (initial && customerById(initial)) { selected = { id: initial }; input.value = labelOf(customerById(initial)); }
+  else if (manualAllowed && (exceptional || !customers.length)) { selected = NEW; input.value = manualText; }
+  if (paymentsLocked) { input.disabled = true; input.title = 'لا يمكن تغيير العميل بعد تسجيل دفعات'; }
   sync();
 
-  const current = () => (select.value === MANUAL
-    ? { name: nameInput.value.trim(), phone: phoneInput.value }
-    : customers.find((c) => c.id === select.value));
+  const current = () => {
+    if (selected === NEW) return { name: nameInput.value.trim(), phone: phoneInput.value };
+    return (selected && customerById(selected.id)) || { name: '', phone: '' };
+  };
 
   const duplicateOf = (name, phone) => {
     const byPhone = phone && customers.find((c) => c.phone === phone);
@@ -2579,25 +2884,26 @@ function createCustomerPicker({ customers, exceptional, editing, paymentsLocked,
     return { match: byPhone || byName, reason: byPhone ? 'رقم الهاتف' : 'الاسم' };
   };
 
-  /** يحدد العميل عند الحفظ: { customerId } لعميل موجود أو { newCustomer } لعميل جديد (مع عرض عميل مطابق إن وُجد). */
-  function resolve() {
-    let customerId = select.value;
-    let newCustomer = null;
-    if (customerId === MANUAL) {
-      const name = nameInput.value.trim();
-      if (name.length < 2) throw new Error('اكتب اسم العميل');
-      const phone = phoneRequired || phoneInput.value ? normalizePhone(phoneInput.value) : '';
-      const { match, reason } = duplicateOf(name, phone);
-      const shown = match && `${match.name}${match.phone ? ' — ' + match.phone : ''}`;
-      const question = match && `يوجد عميل محفوظ بنفس ${reason} «${shown}». هل تريد استخدامه؟\n(موافق = استخدامه، إلغاء = إنشاء عميل جديد)`;
-      if (match && confirm(question)) customerId = match.id;
-      else { customerId = null; newCustomer = { name, phone }; }
+  /** يحدد العميل عند الحفظ: { customerId } لعميل موجود أو { newCustomer } لعميل جديد (مع سؤال عن عميل مطابق إن وُجد). */
+  async function resolve() {
+    if (!selected) throw new Error('اختر العميل أو أضف عميلاً جديداً');
+    if (selected !== NEW) return { customerId: selected.id, newCustomer: null };
+    const name = nameInput.value.trim();
+    if (name.length < 2) throw new Error('اكتب اسم العميل');
+    const phone = phoneRequired || phoneInput.value ? normalizePhone(phoneInput.value) : '';
+    const { match, reason } = duplicateOf(name, phone);
+    if (match) {
+      const useExisting = await confirmDialog({
+        title: 'عميل مطابق موجود',
+        message: `يوجد عميل محفوظ بنفس ${reason}:\n«${labelOf(match)}»\nهل تريد استخدامه بدل إنشاء عميل جديد؟`,
+        confirmText: 'استخدام العميل الموجود', cancelText: 'إنشاء عميل جديد',
+      });
+      if (useExisting) return { customerId: match.id, newCustomer: null };
     }
-    if (!customerId && !newCustomer) throw new Error('اختر العميل');
-    return { customerId, newCustomer };
+    return { customerId: null, newCustomer: { name, phone } };
   }
 
-  return { fields: [lab('بحث عن عميل', find), lab('العميل', select), toggle], manualBox, current, resolve };
+  return { fields: [el('label', { className: 'f combo-f' }, 'العميل ', combo)], manualBox, current, resolve };
 }
 
 return {createCustomerPicker};
@@ -3089,7 +3395,7 @@ return {loadInvoiceForEdit};
 })();
 __m["features/invoices/editor/money"] = (() => {
 // قراءة مبالغ الجنيه من حقول الإدخال وتحويلها إلى قروش، برسائل خطأ مفهومة.
-const {parsePiastres} = __m["core/formatters"];
+const {parsePiastres, moneyInputText} = __m["core/formatters"];
 
 /** مبلغ إلزامي: يرمي خطأً إن كان الحقل فارغاً أو غير صالح. */
 function requiredMoney(input, label) {
@@ -3108,7 +3414,7 @@ function previewMoney(input) {
   try { return input.value.trim() ? parsePiastres(input.value) : 0; } catch { return 0; }
 }
 
-const piastresToInput = (piastres) => String(piastres / 100);
+const piastresToInput = moneyInputText;
 
 return {requiredMoney, optionalMoney, previewMoney, piastresToInput};
 })();
@@ -3118,15 +3424,15 @@ const {requiredMoney, optionalMoney} = __m["features/invoices/editor/money"];
 
 /**
  * form: { items, editing, date, total, deposit, depositMethod, picker }
- * يعيد { head, newCustomer, deposit } أو يرمي خطأً مفهوماً.
+ * يعيد (بوعد) { head, newCustomer, deposit } أو يرمي خطأً مفهوماً (غير متزامنة لأن اختيار العميل قد يسأل عن مطابق).
  */
-function readInvoiceForm({ items, editing, date, total, deposit, depositMethod, picker }) {
+async function readInvoiceForm({ items, editing, date, total, deposit, depositMethod, picker }) {
   if (!items.length) throw new Error('أضف بنداً واحداً على الأقل');
   if (!date.value) throw new Error('تاريخ الفاتورة مطلوب');
   const net = requiredMoney(total, 'الإجمالي');
   if (net <= 0) throw new Error('الإجمالي يجب أن يكون أكبر من صفر');
   const depositInfo = editing ? null : readDeposit(deposit, depositMethod, net);
-  const { customerId, newCustomer } = picker.resolve();
+  const { customerId, newCustomer } = await picker.resolve();
   return { head: { customerId, invoiceDate: date.value, netContractPiastres: net }, newCustomer, deposit: depositInfo };
 }
 
@@ -3217,7 +3523,9 @@ const renderNew = (exceptional) => async (view, params) => {
     errorBox.textContent = '';
     buttons.forEach((b) => { b.disabled = true; });
     try {
-      const { head, newCustomer, deposit: depositInfo } = readInvoiceForm({ items, editing, date, total, deposit, depositMethod, picker });
+      const { head, newCustomer, deposit: depositInfo } = await readInvoiceForm({
+        items, editing, date, total, deposit, depositMethod, picker,
+      });
       const record = editId
         ? await updateInvoice(editId, head, items, newCustomer)
         : await saveInvoice(head, items, newCustomer, depositInfo);
@@ -3242,7 +3550,7 @@ const renderNew = (exceptional) => async (view, params) => {
   const payFields = editId ? [] : [lab('العربون المدفوع (جنيه)', deposit), lab('طريقة الدفع', depositMethod)];
   view.append(
     el('div', { className: 'card no-print' }, el('h3', { textContent: 'بيانات الفاتورة' }),
-      el('div', { className: 'row' }, ...picker.fields, lab('التاريخ', date)), picker.manualBox),
+      el('div', { className: 'row cust-row' }, ...picker.fields, lab('التاريخ', date)), picker.manualBox),
     builder.card,
     el('div', { className: 'card no-print' }, list,
       el('div', { className: 'row' }, lab('الإجمالي (جنيه)', total), ...payFields)),
@@ -3682,9 +3990,13 @@ async function renderPages(data, clause) {
     return out;
   } finally { host.remove(); }
 }
+/** ملف PDF للفاتورة الكاملة (A4) كبايتات جاهزة للحفظ أو المشاركة. */
+async function invoicePdfBytes(data, clause) {
+  return pdfFromJpegs(await renderPages(data, clause));
+}
 /** نسخة PDF من الفاتورة الكاملة باسم العميل: في مجلد النسخ إن أمكن، وإلا تنزيل مباشر. */
 async function savePdfCopy(data, clause, folder) {
-  const bytes = pdfFromJpegs(await renderPages(data, clause)), c = data.customer || {};
+  const bytes = await invoicePdfBytes(data, clause), c = data.customer || {};
   const name = `${safeName(c.name || 'عميل')} - ${data.invoice.invoiceDate} - ${String(data.invoice.id || '').slice(0, 8)}.pdf`;
   if (folder) { const path = `العملاء/${customerFolderName(c)}/فواتير PDF/${name}`; try { await writeFileTo(folder, path, bytes); return { where: 'folder', path, name }; } catch {} }
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
@@ -3701,10 +4013,85 @@ async function savePdfBytes(bytes, name, customer, folder) {
 /** الطباعة بعنوان صفحة = اسم العميل، فيقترحه المتصفح اسماً لملف «حفظ كـ PDF» أيضاً. */
 function printAs(title) { const old = document.title; document.title = title; addEventListener('afterprint', () => { document.title = old; }, { once: true }); print(); }
 
-return {inlineStyles, getBackupFolder, savePdfCopy, savePdfBytes, printAs};
+return {inlineStyles, getBackupFolder, invoicePdfBytes, savePdfCopy, savePdfBytes, printAs};
+})();
+__m["features/invoices/whatsappShare"] = (() => {
+// مشاركة الفاتورة كملف PDF على واتساب.
+// الهاتف/الجهاز اللوحي: نافذة المشاركة الأصلية (Web Share) فيُرسَل ملف PDF نفسه إلى واتساب مباشرة.
+// الحاسوب (حيث لا تدعم المتصفحات مشاركة الملفات): يُنزَّل الملف ثم يُفتح واتساب على محادثة العميل لإرفاقه.
+const {formatDate, formatEGP} = __m["core/formatters"];
+const {toLatinDigits} = __m["core/validators"];
+const {invoiceTotals} = __m["domain/accounting"];
+const {businessNameFrom} = __m["domain/expenses"];
+const {getKV} = __m["infrastructure/db/store"];
+const {safeName} = __m["infrastructure/backup"];
+const {invoicePdfBytes, savePdfBytes} = __m["features/archive/archive"];
+
+/** رقم واتساب الدولي من رقم مصري محلي (01012345678 → 201012345678)، أو '' إن لم يكن صالحاً. */
+function whatsappNumber(phone) {
+  const digits = toLatinDigits(String(phone ?? '')).replace(/\D/g, '');
+  if (/^01\d{9}$/.test(digits)) return `2${digits}`;
+  if (/^201\d{9}$/.test(digits)) return digits;
+  return '';
+}
+
+/** رابط محادثة واتساب بنص جاهز (بدون رقم: يختار المستخدم جهة الاتصال). */
+const whatsappLink = (number, text) => `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+
+/** رسالة مرافقة للملف: ملخص الفاتورة والمتبقي. */
+function invoiceMessage({ customer, invoice, totals, business }) {
+  const lines = [
+    `السلام عليكم ${customer?.name || ''}`.trim(),
+    `مرفق فاتورتكم بتاريخ ${formatDate(invoice.invoiceDate)}.`,
+    `الإجمالي: ${formatEGP(totals.net)}`,
+    `المدفوع: ${formatEGP(totals.paid)}`,
+    totals.remaining > 0 ? `المتبقي: ${formatEGP(totals.remaining)}` : 'الفاتورة مسددة بالكامل ✅',
+    business ? `شكراً لتعاملكم مع ${business}.` : 'شكراً لتعاملكم معنا.',
+  ];
+  return lines.join('\n');
+}
+
+const canShareFile = (file) => typeof navigator.canShare === 'function' && typeof navigator.share === 'function'
+  && navigator.canShare({ files: [file] });
+
+/**
+ * يجهّز PDF الفاتورة ويشاركه. النتيجة:
+ *  - { how: 'shared' } فُتحت نافذة المشاركة، أو { how: 'cancelled' } أغلقها المستخدم.
+ *  - { how: 'needs-tap', ready } انتهت مهلة لمسة المستخدم أثناء تجهيز الملف (يحدث على بعض الأجهزة):
+ *    الملف جاهز، ويُمرَّر ready في الضغطة التالية فيُشارك فوراً.
+ *  - { how: 'download', name, link } لا تدعم المنصة مشاركة الملفات: نُزِّل الملف ويُفتح واتساب عبر link.
+ */
+async function shareInvoicePdf(data, clause, ready = null) {
+  const { customer, invoice } = data;
+  let prepared = ready;
+  if (!prepared) {
+    const totals = invoiceTotals(data.items, data.payments, invoice);
+    const business = businessNameFrom(await getKV('settings', 'printBiz', null));
+    const bytes = await invoicePdfBytes(data, clause);
+    const name = `فاتورة ${safeName(customer?.name || 'عميل')}.pdf`;
+    prepared = { bytes, name, text: invoiceMessage({ customer, invoice, totals, business }) };
+  }
+  const { bytes, name, text } = prepared;
+  const file = new File([bytes], name, { type: 'application/pdf' });
+  if (canShareFile(file)) {
+    try {
+      await navigator.share({ files: [file], text, title: name });
+      return { how: 'shared' };
+    } catch (error) {
+      if (error?.name === 'AbortError') return { how: 'cancelled' };
+      if (error?.name === 'NotAllowedError') return { how: 'needs-tap', ready: prepared };
+      // أي خطأ آخر من نافذة المشاركة: نكمل بالطريقة البديلة بدل أن يضيع الملف
+    }
+  }
+  await savePdfBytes(bytes, name, customer, null);
+  return { how: 'download', name, link: whatsappLink(whatsappNumber(customer?.phone), text) };
+}
+
+return {whatsappNumber, whatsappLink, invoiceMessage, shareInvoicePdf};
 })();
 __m["features/invoices/invoiceView"] = (() => {
 // شاشة عرض فاتورة واحدة (الدفعات والطباعة).
+const {promptDialog} = __m["ui/dialog"];
 const {el} = __m["core/dom"];
 const {formatDate, formatEGP, nowISO} = __m["core/formatters"];
 const {invoiceTotals} = __m["domain/accounting"];
@@ -3717,6 +4104,7 @@ const {getBackupFolder, printAs, savePdfCopy} = __m["features/archive/archive"];
 const {openCollect} = __m["features/quickAccess/quick"];
 const {clause} = __m["features/invoices/invoiceDefaults"];
 const {getLayout, sheet} = __m["features/invoices/sheet"];
+const {shareInvoicePdf} = __m["features/invoices/whatsappShare"];
 
 async function renderInvoice(v, params) {
   const id = params.get('id'), inv = await get('invoices', id); if (!inv) throw new Error('الفاتورة غير موجودة');
@@ -3742,14 +4130,38 @@ async function renderInvoice(v, params) {
       printAs(customer?.name || 'فاتورة');
     } catch (x) { err.textContent = 'تعذّر حفظ سجل الطباعة: ' + x.message; }
   } });
+  // مشاركة PDF على واتساب (ملف الفاتورة الكاملة)
+  let waReady = null;
+  const waStatus = el('div', { className: 'wa-status no-print' });
+  waStatus.setAttribute('role', 'status');
+  const waText = el('span', { textContent: 'مشاركة واتساب' });
+  const waBtn = el('button', { className: 'btn wa', type: 'button', title: 'إرسال الفاتورة كملف PDF على واتساب' },
+    el('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: 18, height: 18 }), waText);
+  const waBusy = (busy) => {
+    waBtn.disabled = busy;
+    waText.textContent = busy ? 'جارٍ تجهيز PDF…' : waReady ? 'اضغط لإرسال الملف' : 'مشاركة واتساب';
+  };
+  waBtn.onclick = async () => {
+    err.textContent = ''; waStatus.replaceChildren(); waBusy(true);
+    try {
+      const r = await shareInvoicePdf(current, cl, waReady);
+      waReady = r.how === 'needs-tap' ? r.ready : null;
+      if (r.how === 'needs-tap') toast('الملف جاهز — اضغط الزر مرة أخرى لإرساله');
+      if (r.how === 'download') {
+        waStatus.append(el('b', {}, 'تم تنزيل الملف: ', el('bdi', { textContent: r.name })),
+          el('span', { textContent: 'افتح واتساب ثم أرفق الملف من زر 📎.' }),
+          el('a', { className: 'btn wa', href: r.link, target: '_blank', rel: 'noopener', textContent: 'فتح واتساب' }));
+      }
+    } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waBusy(false); }
+  };
   const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} — ${formatEGP(p.amountPiastres)} — ${p.method}` }),
     el('a', { className: 'btn light', href: `#/print?id=${id}&doc=receipt&pay=${p.id}`, textContent: 'إيصال' }),
-    el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = prompt('سبب إلغاء الدفعة (مطلوب):'); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
+    el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = await promptDialog({ title: 'إلغاء دفعة بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الدفعة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الدفعة', danger: true }); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
   v.append(
     el('div', { className: 'card no-print inv-bar' }, el('div', { className: 'inv-info' }, el('a', { href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '—' }), el('span', { className: 'pal-sub', textContent: formatDate(inv.invoiceDate) }),
       el('span', { className: 'chip ' + (t.remaining > 0 ? 'due' : 'ok'), textContent: t.remaining > 0 ? `المتبقي ${formatEGP(t.remaining)}` : 'مسددة بالكامل' })),
-      el('div', { className: 'actions' }, ...segs, printBtn, el('button', { className: 'btn', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) }), el('a', { className: 'btn light', href: `#/print?id=${id}`, textContent: 'طباعة بالقوالب' }), el('a', { className: 'btn light', href: `#/invoice/edit?id=${id}`, textContent: 'تعديل الفاتورة' }))),
-    err,
+      el('div', { className: 'actions' }, ...segs, printBtn, waBtn, el('button', { className: 'btn', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) }), el('a', { className: 'btn light', href: `#/print?id=${id}`, textContent: 'طباعة بالقوالب' }), el('a', { className: 'btn light', href: `#/invoice/edit?id=${id}`, textContent: 'تعديل الفاتورة' }))),
+    err, waStatus,
     el('details', { className: 'card no-print' }, el('summary', { textContent: `الدفعات (${active.length})` }), active.length ? payList : el('div', { className: 'empty', textContent: 'لا توجد دفعات.' })),
     holder);
   if (params?.get('print') === '1') { history.replaceState(null, '', `#/invoice?id=${id}`); setTimeout(() => printBtn.click(), 250); }
@@ -3858,6 +4270,7 @@ const headerRow = (...titles) => el('thead', {}, el('tr', {}, ...titles.map((t) 
 return {createCatalogContext, rowButton, actionsCell, headerRow};
 })();
 __m["features/catalog/stylesPanel"] = (() => {
+const {toastUndo} = __m["ui/ui"];
 const {el} = __m["core/dom"];
 const {normText} = __m["core/validators"];
 const {rowButton, actionsCell, headerRow} = __m["features/catalog/catalogContext"];
@@ -3893,8 +4306,9 @@ function createStylesPanel(ctx) {
   function readRow(style, index) {
     const remove = rowButton('حذف', async () => {
       if (ctx.config.styles.length <= 1) return ctx.fail('لا يمكن حذف آخر استايل');
-      if (!confirm(`حذف الاستايل «${style}»؟`)) return;
+      const before = structuredClone(ctx.config);
       await ctx.persist({ ...ctx.config, styles: ctx.config.styles.filter((_, j) => j !== index) }, 'تم حذف الاستايل');
+      toastUndo(`تم حذف الاستايل «${style}»`, () => ctx.persist(before, 'تم التراجع عن حذف الاستايل'));
     }, true);
     return el('tr', {}, el('td', { textContent: style }), actionsCell(rowButton('تعديل', () => draw(index)), remove));
   }
@@ -3910,6 +4324,8 @@ function createStylesPanel(ctx) {
 return {createStylesPanel};
 })();
 __m["features/catalog/categoriesPanel"] = (() => {
+const {confirmDialog} = __m["ui/dialog"];
+const {toastUndo} = __m["ui/ui"];
 const {el} = __m["core/dom"];
 const {DEFAULT_CATEGORIES, DEFAULT_STYLES} = __m["domain/catalog/catalog"];
 const {kindLabel, categorySummary} = __m["domain/catalog/kinds/index"];
@@ -3920,8 +4336,9 @@ function createCategoriesPanel(ctx, { editCategory }) {
   const box = el('div', { className: 'card' });
 
   const removeButton = (category) => rowButton('حذف', async () => {
-    if (!confirm(`حذف القسم «${category.name}»؟`)) return;
+    const before = structuredClone(ctx.config);
     await ctx.persist({ ...ctx.config, categories: ctx.config.categories.filter((c) => c.id !== category.id) }, 'تم حذف القسم');
+    toastUndo(`تم حذف القسم «${category.name}»`, () => ctx.persist(before, 'تم التراجع عن حذف القسم'));
   }, true);
 
   const row = (category) => el('tr', {},
@@ -3931,7 +4348,11 @@ function createCategoriesPanel(ctx, { editCategory }) {
     actionsCell(rowButton('تعديل', () => editCategory(category.id)), category.locked ? '' : removeButton(category)));
 
   const restoreDefaults = () => rowButton('استعادة الأقسام والاستايلات الافتراضية', async () => {
-    if (!confirm('سيُستبدل ما أضفته أو عدّلته بالقوائم الافتراضية. المتابعة؟')) return;
+    const ok = await confirmDialog({
+      title: 'استعادة القوائم الافتراضية', message: 'سيُستبدل ما أضفته أو عدّلته بالقوائم الافتراضية.',
+      confirmText: 'استعادة', danger: true,
+    });
+    if (!ok) return;
     const defaults = { styles: [...DEFAULT_STYLES], categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })) };
     await ctx.persist(defaults, 'تمت استعادة القوائم الافتراضية');
   }, true);
@@ -5202,9 +5623,10 @@ return {renderPrint};
 })();
 __m["features/printing/templateAdmin"] = (() => {
 // إدارة قوالب الطباعة + القوالب الافتراضية لكل مستند + بيانات المعرض والشروط.
+const {promptDialog, confirmDialog} = __m["ui/dialog"];
 const {el} = __m["core/dom"];
-const {toast} = __m["ui/ui"];
-const {getTemplates, saveTemplate, deleteTemplate, duplicateTemplate, restoreBuiltin, exportTemplateJSON, importTemplateJSON, normalizeTemplate, newElement} = __m["features/printing/templates"];
+const {toast, toastUndo} = __m["ui/ui"];
+const {getTemplates, saveTemplate, deleteTemplate, getBg, setBg, duplicateTemplate, restoreBuiltin, exportTemplateJSON, importTemplateJSON, normalizeTemplate, newElement} = __m["features/printing/templates"];
 const {DOC_TYPES, docTypeName, getPrintDefaults, savePrintDefaults, getProfiles} = __m["infrastructure/printerStore"];
 const {getBiz, saveBiz, TERM_SECTIONS} = __m["features/printing/fields"];
 
@@ -5230,11 +5652,11 @@ async function renderTemplates(v) {
       el('td', {}, el('div', { className: 'actions' },
         el('a', { className: 'btn', href: `#/print/designer?id=${t.id}`, textContent: 'تعديل' }),
         el('button', { className: 'btn light', type: 'button', textContent: 'نسخ', onclick: run(async () => { await duplicateTemplate(t.id); await draw(); }) }),
-        el('button', { className: 'btn light', type: 'button', textContent: 'إعادة تسمية', onclick: run(async () => { const n = prompt('الاسم الجديد', t.name); if (n && n.trim()) { await saveTemplate({ ...t, name: n.trim() }); await draw(); } }) }),
+        el('button', { className: 'btn light', type: 'button', textContent: 'إعادة تسمية', onclick: run(async () => { const n = await promptDialog({ title: 'إعادة تسمية القالب', label: 'الاسم الجديد', value: t.name, required: true, confirmText: 'حفظ الاسم' }); if (n) { await saveTemplate({ ...t, name: n }); await draw(); } }) }),
         el('button', { className: 'btn light', type: 'button', textContent: 'افتراضي', onclick: run(async () => { defaults[t.docType] = { ...(defaults[t.docType] || {}), templateId: t.id }; await savePrintDefaults(defaults); await draw(); }) }),
         el('button', { className: 'btn light', type: 'button', textContent: 'تصدير', onclick: run(async () => download(`${t.name}.template.json`, await exportTemplateJSON(t.id))) }),
-        t.builtin ? el('button', { className: 'btn light', type: 'button', textContent: 'استعادة الأصلي', onclick: run(async () => { if (confirm('سيُستبدل تصميم القالب بالتصميم الأصلي. متابعة؟')) { await restoreBuiltin(t.id); await draw(); } }) })
-          : el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { if (confirm(`حذف القالب «${t.name}»؟ الفواتير القديمة لا تتأثر.`)) { await deleteTemplate(t.id); await draw(); } }) })))));
+        t.builtin ? el('button', { className: 'btn light', type: 'button', textContent: 'استعادة الأصلي', onclick: run(async () => { if (await confirmDialog({ title: 'استعادة القالب الأصلي', message: 'سيُستبدل تصميم القالب بالتصميم الأصلي (تُفقد تعديلاتك عليه).', confirmText: 'استعادة', danger: true })) { await restoreBuiltin(t.id); await draw(); } }) })
+          : el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { const snapshot = structuredClone(t), bg = await getBg(t.id); await deleteTemplate(t.id); await draw(); toastUndo(`تم حذف القالب «${snapshot.name}»`, async () => { await saveTemplate(snapshot, false); if (bg) await setBg(snapshot.id, bg); await draw(); }); }) })))));
     /* --- افتراضيات --- */
     const defRows = DOC_TYPES.map(([k, label]) => { const ts = list.filter(t => t.docType === k), d = defaults[k] || {};
       const ts_ = el('select', {}, ...ts.map(t => opt(t.id, t.name, t.id === (d.templateId || ts[0]?.id)))), ps = el('select', {}, ...profiles.map(p => opt(p.id, p.name, p.id === (d.profileId || profiles[0]?.id))));
@@ -5257,7 +5679,7 @@ return {renderTemplates};
 __m["features/printing/printerAdmin"] = (() => {
 // تعريفات الطابعات ومقاسات الورق ومعايرة الطباعة بالمليمتر (لكل طابعة ولكل مقاس ورق).
 const {el} = __m["core/dom"];
-const {toast} = __m["ui/ui"];
+const {toast, toastUndo} = __m["ui/ui"];
 const {getPapers, saveCustomPapers, getProfiles, saveProfiles, newProfile, PRINTER_TYPES, FEEDS, BUILTIN_PAPERS, paperSize} = __m["infrastructure/printerStore"];
 const {calibrationPage, printPages} = __m["features/printing/printing"];
 const {uid} = __m["core/formatters"];
@@ -5292,7 +5714,7 @@ async function renderPrinters(v) {
         el('div', { className: 'actions' }, el('button', { className: 'btn', type: 'button', textContent: 'حفظ', onclick: run(async () => { await saveProfiles(profiles); toast('تم حفظ تعريف الطابعة'); await draw(); }) }),
           el('button', { className: 'btn light', type: 'button', textContent: 'طباعة صفحة معايرة', onclick: run(async () => { const pp = papers.find(q => q.id === calPaper) || papers[0], sz = paperSize(pp, p.orientation), h = sz.h || 200; printPages([calibrationPage({ w: sz.w, h })], { w: sz.w, h }, { title: 'صفحة معايرة' }); }) }),
           el('button', { className: 'btn light', type: 'button', textContent: 'نسخ', onclick: run(async () => { await saveProfiles([...profiles, { ...structuredClone(p), id: uid(), name: p.name + ' (نسخة)' }]); await draw(); }) }),
-          el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { if (profiles.length < 2) throw new Error('يجب بقاء تعريف طابعة واحد على الأقل'); if (confirm('حذف تعريف الطابعة؟')) { await saveProfiles(profiles.filter(x => x.id !== p.id)); await draw(); } }) })));
+          el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { if (profiles.length < 2) throw new Error('يجب بقاء تعريف طابعة واحد على الأقل'); const before = structuredClone(profiles); await saveProfiles(profiles.filter(x => x.id !== p.id)); await draw(); toastUndo(`تم حذف تعريف الطابعة «${p.name}»`, async () => { await saveProfiles(before); await draw(); }); }) })));
     });
     v.replaceChildren(el('div', { className: 'card' }, el('h3', { textContent: 'الطابعات' }),
       el('div', { className: 'actions' }, el('button', { className: 'btn', type: 'button', textContent: 'إضافة تعريف طابعة', onclick: run(async () => { await saveProfiles([...profiles, newProfile()]); await draw(); }) }))), ...profCards, paperCard);
@@ -5304,6 +5726,7 @@ return {renderPrinters};
 })();
 __m["features/printing/designer"] = (() => {
 // مصمم قوالب الطباعة: لوحة ورقة بالمليمتر (سحب/تحجيم/محاذاة/تحديد متعدد/تراجع) + لوحة خصائص + معاينة صفحات فعلية.
+const {confirmDialog} = __m["ui/dialog"];
 const {el} = __m["core/dom"];
 const {toast} = __m["ui/ui"];
 const {getKV, getAll, get, getByIndex} = __m["infrastructure/db/store"];
@@ -5543,7 +5966,7 @@ async function renderDesigner(v, params) {
     fld('بيانات المعاينة', dataSel), fld('الطابعة (للمعايرة)', profSel), modeBtn, el('button', { className: 'btn light', type: 'button', textContent: '🖨 طباعة تجريبية', onclick: doPrint }),
     el('button', { className: 'btn light', type: 'button', textContent: 'طباعة صفحة معايرة', onclick: () => { try { const pg = calibrationPage({ w: tpl.paper.w, h: pageH() }); printPages([pg], { w: tpl.paper.w, h: pageH() }, { title: 'صفحة معايرة' }); } catch (e) { toast(e.message); } } }),
     el('button', { className: 'btn light', type: 'button', textContent: 'تصدير القالب', onclick: async () => { download(`${tpl.name}.template.json`, await exportTemplateJSON(id)); } }),
-    found.builtin ? el('button', { className: 'btn light', type: 'button', textContent: 'استعادة التصميم الأصلي', onclick: async () => { if (!confirm('سيُستبدل تصميم هذا القالب بالتصميم الأصلي (تُفقد تعديلاتك عليه). متابعة؟')) return; await restoreBuiltin(id); tpl = structuredClone(await getTemplate(id)); bgData = null; sel.clear(); hist.length = 0; hist.push(snapshot()); setDirty(false); fullRedraw(); toast('تمت استعادة القالب الأصلي'); } }) : '');
+    found.builtin ? el('button', { className: 'btn light', type: 'button', textContent: 'استعادة التصميم الأصلي', onclick: async () => { if (!(await confirmDialog({ title: 'استعادة التصميم الأصلي', message: 'سيُستبدل تصميم هذا القالب بالتصميم الأصلي (تُفقد تعديلاتك عليه).', confirmText: 'استعادة', danger: true }))) return; await restoreBuiltin(id); tpl = structuredClone(await getTemplate(id)); bgData = null; sel.clear(); hist.length = 0; hist.push(snapshot()); setDirty(false); fullRedraw(); toast('تمت استعادة القالب الأصلي'); } }) : '');
   const pal = [['text', 'نص ثابت'], ['logo', 'الشعار'], ['image', 'صورة'], ['items', 'جدول الأصناف'], ['payments', 'سجل الدفعات'], ['totals', 'الإجماليات'], ['terms', 'الشروط'], ['line', 'خط فاصل'], ['rect', 'مستطيل / خلفية'], ['qr', 'QR Code'], ['signature', 'توقيع / ختم'], ['pagenum', 'ترقيم الصفحات']];
   const fieldAdd = el('select', {}, opt('', 'إضافة حقل بيانات…'), ...FIELDS.map(([k, l]) => opt(k, l))); fieldAdd.onchange = () => { if (!fieldAdd.value) return; addEl('field', { name: fieldLabel(fieldAdd.value), props: { field: fieldAdd.value, label: fieldLabel(fieldAdd.value) + ': ' } }); fieldAdd.value = ''; };
   side.append(el('h4', { textContent: 'إضافة عنصر' }), el('div', { className: 'dz-pal' }, ...pal.map(([t, l]) => el('button', { type: 'button', textContent: l, onclick: () => { if (t === 'items' && tpl.elements.some(e => e.type === 'items')) return toast('القالب يحتوي جدول أصناف بالفعل'); addEl(t); } }))), fld('', fieldAdd),
@@ -5637,6 +6060,7 @@ function printLinksSection() {
 return {printLinksSection};
 })();
 __m["features/settings/sections/backupSection"] = (() => {
+const {alertDialog} = __m["ui/dialog"];
 const {el} = __m["core/dom"];
 const {getKV} = __m["infrastructure/db/store"];
 const {downloadBackup, validateBackup, restoreBackup} = __m["infrastructure/backup"];
@@ -5690,7 +6114,7 @@ function restoreControls({ notice, session }) {
     go.disabled = true;
     try {
       await restoreBackup(backup);
-      alert('تمت الاستعادة بنجاح');
+      await alertDialog({ title: 'استعادة النسخة', message: 'تمت الاستعادة بنجاح.' });
       location.reload();
     } catch (error) {
       notice.fail('فشلت الاستعادة وبقيت البيانات القديمة: ' + error.message);
@@ -6148,11 +6572,12 @@ return {settingsFeature};
 })();
 __m["features/expenses/expensesPage"] = (() => {
 // قسم المصروفات: تسجيل مصروف (مع الورشة المصروف عليها) + ملف مستقل لكل شهر من 1 إلى آخر يوم، قابل للطباعة.
+const {confirmDialog} = __m["ui/dialog"];
 const {el} = __m["core/dom"];
 const {getAll, getKV} = __m["infrastructure/db/store"];
 const {addMoney, updateExpense} = __m["infrastructure/repositories/ledgerRepository"];
 const {deleteExpenseForever} = __m["infrastructure/repositories/purgeRepository"];
-const {formatEGP, formatDate, parsePiastres, localToday} = __m["core/formatters"];
+const {formatEGP, formatDate, parsePiastres, localToday, moneyInputText} = __m["core/formatters"];
 const {WORKSHOPS, businessNameFrom, expenseMonths, isMonth, monthBounds, monthExpenses,
   monthLabel, monthOf, shiftMonth, summarizeExpenses, workshopName,} = __m["domain/expenses"];
 const {expenseReportHtml} = __m["domain/expenseReport"];
@@ -6176,7 +6601,7 @@ function editForm(expense, categories, error) {
   category.setAttribute('list', 'expense-categories');
   const workshop = el('select', {}, ...WORKSHOPS.map((w) => el('option', { value: w.id, textContent: w.name })));
   workshop.value = expense.workshop || '';
-  const amount = el('input', { value: String(expense.amountPiastres / 100), inputMode: 'decimal' });
+  const amount = el('input', { value: moneyInputText(expense.amountPiastres), inputMode: 'decimal' });
   const notes = el('input', { value: expense.notes || '' });
   const save = el('button', { className: 'btn', type: 'button', textContent: 'حفظ التعديل', onclick: async () => {
     error.textContent = '';
@@ -6252,7 +6677,8 @@ function monthFile({ ym, rows, business, error }) {
   const actions = (e) => el('div', { className: 'actions no-print' },
     el('button', { className: 'btn light sm', type: 'button', textContent: 'تعديل', onclick: () => { editingId = e.id; navigate(); } }),
     el('button', { className: 'btn danger sm', type: 'button', textContent: 'حذف', onclick: async () => {
-      if (!confirm(`حذف مصروف «${e.category}» (${formatEGP(e.amountPiastres)}) نهائياً؟\nسيُمحى من الخزينة كأنه لم يكن.`)) return;
+      const message = `حذف مصروف «${e.category}» (${formatEGP(e.amountPiastres)}) نهائياً؟\nسيُمحى من الخزينة كأنه لم يكن.`;
+      if (!(await confirmDialog({ title: 'حذف مصروف', message, confirmText: 'حذف نهائياً', danger: true }))) return;
       error.textContent = '';
       try { await deleteExpenseForever(e.id); toast('تم حذف المصروف'); navigate(); } catch (x) { error.textContent = x.message; }
     } }));
@@ -6307,12 +6733,12 @@ __m["features/merchants/merchantsPage"] = (() => {
 const {el} = __m["core/dom"];
 const {getAll, getKV, setKV} = __m["infrastructure/db/store"];
 const {loadCatalog} = __m["infrastructure/catalogStore"];
-const {formatDate, formatEGP, localToday, parsePiastres, uid, nowISO} = __m["core/formatters"];
+const {formatDate, formatEGP, localToday, parsePiastres, uid, nowISO, moneyInputText} = __m["core/formatters"];
 const {itemsSum, merchantAccount, merchantInvoiceKey, merchantInvoiceTotals, merchantInvoicesFrom, merchantKey,
   merchantsFrom, validateMerchant, validateMerchantInvoice, allocatePayment,} = __m["domain/merchants"];
 const {toLatinDigits} = __m["core/validators"];
 const {lab} = __m["ui/controls"];
-const {toast} = __m["ui/ui"];
+const {toast, toastUndo} = __m["ui/ui"];
 const {navigate} = __m["shell/router"];
 const {createItemBuilder} = __m["features/invoices/editor/itemBuilder"];
 const {itemsTable} = __m["features/invoices/editor/itemsTable"];
@@ -6337,7 +6763,7 @@ const phoneInput = (value = '') => {
   input.oninput = () => { input.value = toLatinDigits(input.value).replace(/\D/g, '').slice(0, 11); };
   return input;
 };
-const piastresText = (p) => String(p / 100);
+const piastresText = moneyInputText;
 const newPayment = (amountPiastres, paidAt) => ({
   id: uid(), status: 'active', amountPiastres, paidAt, method: 'نقدي', receiptNo: null, notes: '',
 });
@@ -6374,20 +6800,28 @@ function quickCard(merchants) {
   return el('div', { className: 'card' }, el('h3', { textContent: 'إضافة سريعة' }), form, error, names);
 }
 
-/** زر حذف التاجر في القائمة (يُعيد رسم الصفحة بعده). */
-const rowDelete = (merchant, count) => button('حذف', async () => {
-  const text = `حذف التاجر «${merchant.name}» نهائياً مع ${count} فاتورة؟\nستُمحى كأنها لم تكن، ولا يمكن التراجع.`;
-  if (!confirm(text)) return;
+/** يحذف التاجر مع فواتيره ويعرض «تراجع» يعيد كل ذلك كما كان (بدل سؤال التأكيد). */
+async function deleteMerchantWithUndo(merchant, mine) {
   await deleteMerchantForever(merchant.id);
-  toast('تم حذف التاجر');
+  const withInvoices = mine.length ? ` مع ${mine.length} فاتورة` : '';
+  toastUndo(`تم حذف التاجر «${merchant.name}»${withInvoices}`, async () => {
+    await setKV('settings', merchantKey(merchant.id), merchant);
+    for (const inv of mine) await setKV('settings', merchantInvoiceKey(inv.id), inv);
+    navigate();
+  });
+}
+
+/** زر حذف التاجر في القائمة (يُعيد رسم الصفحة بعده). */
+const rowDelete = (merchant, mine) => button('حذف', async () => {
+  await deleteMerchantWithUndo(merchant, mine);
   navigate();
 }, 'btn danger sm');
 
 function merchantsList({ merchants, invoices }) {
   const rows = merchants.map((m) => {
-    const a = merchantAccount(invoices.filter((i) => i.merchantId === m.id));
+    const mine = invoices.filter((i) => i.merchantId === m.id), a = merchantAccount(mine);
     return [m.name, m.phone || '—', a.count, formatEGP(a.total), formatEGP(a.paid), formatEGP(a.remaining),
-      el('span', { className: 'actions' }, link(`#/merchants?m=${m.id}`, 'فتح الملف'), rowDelete(m, a.count))];
+      el('span', { className: 'actions' }, link(`#/merchants?m=${m.id}`, 'فتح الملف'), rowDelete(m, mine))];
   });
   const empty = el('div', { className: 'empty', textContent: 'لم تُضف تجاراً بعد.' });
   return [quickCard(merchants), el('div', { className: 'card' }, el('h3', { textContent: 'التجار' }),
@@ -6432,13 +6866,10 @@ function editMerchantCard(merchant, merchants) {
 }
 
 /** حذف تاجر نهائياً مع كل فواتيره. */
-function dropMerchantButton(merchant, invoicesCount) {
+function dropMerchantButton(merchant, mine) {
   const error = el('span', { className: 'err' });
-  const text = `حذف التاجر «${merchant.name}» نهائياً مع ${invoicesCount} فاتورة؟\nستُمحى كأنها لم تكن، ولا يمكن التراجع.`;
   const wrap = el('span', {}, button('حذف التاجر', attempt(error, async () => {
-    if (!confirm(text)) return;
-    await deleteMerchantForever(merchant.id);
-    toast('تم حذف التاجر');
+    await deleteMerchantWithUndo(merchant, mine);
     location.hash = '#/merchants';
   }), 'btn danger'), error);
   return wrap;
@@ -6460,7 +6891,7 @@ function merchantFile(merchant, invoices, merchants) {
         el('span', { className: 'pal-sub', textContent: `${merchant.phone || ''}  —  ${formatDate(merchant.createdAt)}` })),
       el('div', { className: 'actions' }, link(`#/merchants?m=${merchant.id}&new=1`, 'فاتورة جديدة', 'btn'),
         button('تعديل البيانات', () => { edit.hidden = !edit.hidden; }, 'btn light'), link('#/merchants', 'كل التجار', 'btn light'),
-        dropMerchantButton(merchant, mine.length))),
+        dropMerchantButton(merchant, mine))),
     edit,
     el('div', { className: 'grid' }, kpi('عدد الفواتير', String(a.count)), kpi('إجمالي الفواتير', formatEGP(a.total)),
       kpi('إجمالي المدفوع', formatEGP(a.paid)), kpi('المتبقي على التاجر', formatEGP(a.remaining))),
@@ -6548,8 +6979,8 @@ async function invoiceView(merchant, inv) {
     toast('تم تسجيل الدفعة ✓'); navigate();
   }), 'btn light');
   const remove = button('حذف الفاتورة', attempt(error, async () => {
-    if (!confirm('حذف هذه الفاتورة نهائياً؟')) return;
     await deleteMerchantInvoiceForever(inv.id);
+    toastUndo('تم حذف الفاتورة', async () => { await setKV('settings', merchantInvoiceKey(inv.id), inv); navigate(); });
     location.hash = `#/merchants?m=${merchant.id}`;
   }), 'btn danger');
   draw();
@@ -6619,8 +7050,48 @@ const FEATURES = [
 
 return {FEATURES};
 })();
+__m["ui/moneyInput"] = (() => {
+// تنسيق حقول المبالغ أثناء الكتابة: فواصل الآلاف (15000 → 15,000) مع الحفاظ على مكان المؤشر.
+// يُطبَّق تلقائياً على كل حقل inputmode="decimal" نصي (حقول المقاسات type=number لا تتأثر).
+// parsePiastres يتجاهل الفواصل أصلاً، فالقيمة المنسّقة تُقرأ كما هي.
+const AR = '٠١٢٣٤٥٦٧٨٩';
+const SELECTOR = 'input[inputmode="decimal"]:not([type="number"])';
+
+/** يترك الأرقام ونقطة عشرية واحدة (حتى خانتين) ويضيف فواصل الآلاف. */
+function formatMoneyText(raw) {
+  const text = String(raw).replace(/[٠-٩]/g, (d) => AR.indexOf(d)).replace(/[٫]/g, '.').replace(/[^\d.]/g, '');
+  const dot = text.indexOf('.');
+  const whole = (dot >= 0 ? text.slice(0, dot) : text).replace(/^0+(?=\d)/, '');
+  const fraction = dot >= 0 ? text.slice(dot + 1).replace(/\./g, '').slice(0, 2) : null;
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return fraction === null ? grouped : `${grouped || '0'}.${fraction}`;
+}
+
+function onInput(event) {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement) || !input.matches(SELECTOR)) return;
+  const before = input.value;
+  const after = formatMoneyText(before);
+  if (after === before) return;
+  const caret = input.selectionStart ?? before.length;
+  const significant = before.slice(0, caret).replace(/[^\d٠-٩.٫]/g, '').length;   // الأرقام والنقطة قبل المؤشر
+  input.value = after;
+  let seen = 0, position = 0;
+  while (position < after.length && seen < significant) { if (/[\d.]/.test(after[position])) seen++; position++; }
+  input.setSelectionRange(position, position);
+}
+
+/** تُستدعى مرة واحدة عند بدء التطبيق (مستمع على المستند في مرحلة الالتقاط ليسبق معالجات الحقول نفسها). */
+function initMoneyInputs() {
+  document.addEventListener('input', onInput, true);
+}
+
+return {formatMoneyText, initMoneyInputs};
+})();
 __m["shell/chrome"] = (() => {
 // سلوك الإطار العام للصفحة: طي القائمة الجانبية، زر البحث السريع، وزر التحصيل.
+const {initMoneyInputs} = __m["ui/moneyInput"];
+const {alertDialog} = __m["ui/dialog"];
 const {openPalette, initShortcuts} = __m["features/quickAccess/quick"];
 
 const isMobile = () => matchMedia('(max-width:800px)').matches;
@@ -6638,8 +7109,47 @@ function hideBrokenLogo() {
   if (logo.complete && logo.naturalWidth === 0) hide();
 }
 
+/** تنبيهات الطبقات الدنيا (مثل قاعدة البيانات) تُعرض بحوار النظام بدل alert الأصلية. */
+function listenForNotices() {
+  addEventListener('app:notice', (e) => { e.preventDefault(); alertDialog({ message: e.detail.message }); });
+}
+
+const THEME_KEY = 'wz-theme';
+const MOON = 'M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z';
+const SUN = 'M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6L4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4'
+  + 'M19.8 4.2l-1.4 1.4M12 7a5 5 0 100 10 5 5 0 000-10z';
+
+/** زر الوضع الليلي: يتبع وضع النظام افتراضياً، وضغطه يثبّت اختياراً يدوياً يُحفظ على هذا الجهاز. */
+function initTheme() {
+  const button = document.getElementById('theme');
+  if (!button) return;
+  const media = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const isDark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : media.matches);
+  const paint = () => {
+    const dark = isDark();
+    const label = dark ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الليلي';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-pressed', String(dark));
+    button.querySelector('path').setAttribute('d', dark ? SUN : MOON);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#071F38' : '#0B2A4A');
+  };
+  button.addEventListener('click', () => {
+    const next = isDark() ? 'light' : 'dark';
+    root.dataset.theme = next;
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* التخزين غير متاح: يبقى الاختيار لهذه الجلسة فقط */ }
+    paint();
+  });
+  media.addEventListener?.('change', paint);
+  paint();
+}
+
 function initChrome() {
   hideBrokenLogo();
+  listenForNotices();
+  initMoneyInputs();
+  initTheme();
   const body = document.body;
   const saved = (() => { try { return localStorage.getItem('elwaziri.sidebarCollapsed'); } catch { return null; } })();
   const tablet = matchMedia('(min-width:801px) and (max-width:1100px)').matches;
@@ -6686,17 +7196,21 @@ function tab(path, label, fallbackIcon) {
 }
 
 function quickSheet() {
-  const close = () => layer.remove();
+  const previous = document.activeElement;
+  const close = () => { document.removeEventListener('keydown', onKey); layer.remove(); previous?.focus?.(); };
+  const onKey = (event) => { if (event.key === 'Escape') close(); };
   const act = (text, run) => el('button', { className: 'qs-item', type: 'button', onclick: () => { close(); run(); } },
     el('b', { textContent: text }));
   const layer = el('div', { className: 'qsheet-layer no-print', onclick: (event) => { if (event.target === layer) close(); } },
-    el('div', { className: 'qsheet', role: 'dialog' },
+    el('div', { className: 'qsheet', role: 'dialog', ariaModal: 'true', ariaLabel: 'إجراء سريع' },
       el('div', { className: 'qs-grip' }),
       act('فاتورة جديدة', () => { location.hash = '#/invoices/new'; }),
       act('تحصيل دفعة', () => openPalette('collect')),
       act('إضافة عميل', () => { location.hash = '#/customers'; }),
       el('button', { className: 'qs-cancel', type: 'button', textContent: 'إغلاق', onclick: close })));
   document.body.append(layer);
+  document.addEventListener('keydown', onKey);
+  layer.querySelector('.qs-item')?.focus();
 }
 
 /** يبني الشريط بعد بناء القائمة الجانبية (يأخذ أيقوناتها) ويضيء التبويب الموافق للصفحة الحالية. */
@@ -6711,7 +7225,11 @@ function initMobileNav() {
   document.body.append(bar);
   const paint = () => requestAnimationFrame(() => {
     const active = document.querySelector('#nav a.active')?.dataset.path;
-    bar.querySelectorAll('a.tab').forEach((a) => a.classList.toggle('active', a.dataset.path === active));
+    bar.querySelectorAll('a.tab').forEach((a) => {
+      const on = a.dataset.path === active;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
   });
   addEventListener('hashchange', paint);
   paint();
@@ -7453,7 +7971,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = '519aaf7a1584';
+const BUILD_ID = 'a41cd4f4d571';
 
 return {BUILD_ID};
 })();

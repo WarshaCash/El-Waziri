@@ -76,7 +76,9 @@ export const renderNew = (exceptional) => async (view, params) => {
     errorBox.textContent = '';
     buttons.forEach((b) => { b.disabled = true; });
     try {
-      const { head, newCustomer, deposit: depositInfo } = readInvoiceForm({ items, editing, date, total, deposit, depositMethod, picker });
+      const { head, newCustomer, deposit: depositInfo } = await readInvoiceForm({
+        items, editing, date, total, deposit, depositMethod, picker,
+      });
       const record = editId
         ? await updateInvoice(editId, head, items, newCustomer)
         : await saveInvoice(head, items, newCustomer, depositInfo);
@@ -101,7 +103,7 @@ export const renderNew = (exceptional) => async (view, params) => {
   const payFields = editId ? [] : [lab('العربون المدفوع (جنيه)', deposit), lab('طريقة الدفع', depositMethod)];
   view.append(
     el('div', { className: 'card no-print' }, el('h3', { textContent: 'بيانات الفاتورة' }),
-      el('div', { className: 'row' }, ...picker.fields, lab('التاريخ', date)), picker.manualBox),
+      el('div', { className: 'row cust-row' }, ...picker.fields, lab('التاريخ', date)), picker.manualBox),
     builder.card,
     el('div', { className: 'card no-print' }, list,
       el('div', { className: 'row' }, lab('الإجمالي (جنيه)', total), ...payFields)),

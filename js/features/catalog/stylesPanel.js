@@ -1,3 +1,4 @@
+import { toastUndo } from '../../ui/ui.js';
 import { el } from '../../core/dom.js';
 import { normText } from '../../core/validators.js';
 import { rowButton, actionsCell, headerRow } from './catalogContext.js';
@@ -33,8 +34,9 @@ export function createStylesPanel(ctx) {
   function readRow(style, index) {
     const remove = rowButton('حذف', async () => {
       if (ctx.config.styles.length <= 1) return ctx.fail('لا يمكن حذف آخر استايل');
-      if (!confirm(`حذف الاستايل «${style}»؟`)) return;
+      const before = structuredClone(ctx.config);
       await ctx.persist({ ...ctx.config, styles: ctx.config.styles.filter((_, j) => j !== index) }, 'تم حذف الاستايل');
+      toastUndo(`تم حذف الاستايل «${style}»`, () => ctx.persist(before, 'تم التراجع عن حذف الاستايل'));
     }, true);
     return el('tr', {}, el('td', { textContent: style }), actionsCell(rowButton('تعديل', () => draw(index)), remove));
   }

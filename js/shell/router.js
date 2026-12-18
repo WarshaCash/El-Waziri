@@ -68,7 +68,11 @@ export function buildNav(container) {
 }
 
 function markActive(navPath) {
-  document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.path === navPath));
+  document.querySelectorAll('#nav a').forEach((a) => {
+    const on = a.dataset.path === navPath;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('open', !!n.querySelector('a.active')));
 }
 

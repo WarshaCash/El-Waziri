@@ -41,9 +41,13 @@ async function renderPages(data, clause) {
     return out;
   } finally { host.remove(); }
 }
+/** ملف PDF للفاتورة الكاملة (A4) كبايتات جاهزة للحفظ أو المشاركة. */
+export async function invoicePdfBytes(data, clause) {
+  return pdfFromJpegs(await renderPages(data, clause));
+}
 /** نسخة PDF من الفاتورة الكاملة باسم العميل: في مجلد النسخ إن أمكن، وإلا تنزيل مباشر. */
 export async function savePdfCopy(data, clause, folder) {
-  const bytes = pdfFromJpegs(await renderPages(data, clause)), c = data.customer || {};
+  const bytes = await invoicePdfBytes(data, clause), c = data.customer || {};
   const name = `${safeName(c.name || 'عميل')} - ${data.invoice.invoiceDate} - ${String(data.invoice.id || '').slice(0, 8)}.pdf`;
   if (folder) { const path = `العملاء/${customerFolderName(c)}/فواتير PDF/${name}`; try { await writeFileTo(folder, path, bytes); return { where: 'folder', path, name }; } catch {} }
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));

@@ -1,5 +1,6 @@
 // الاتصال بقاعدة IndexedDB وتحويل طلباتها إلى Promise. لا منطق عمل هنا.
 import { DATABASE_NAME, DATABASE_VERSION, migrations } from './schema.js';
+import { notify } from '../../core/notify.js';
 
 let opening = null;
 
@@ -13,13 +14,13 @@ export function openDB() {
     const req = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
     req.onupgradeneeded = (event) => upgrade(event, req.result);
     // التحديث معلّق لأن نافذة أخرى للنظام ما زالت تفتح الإصدار القديم: يكتمل الفتح تلقائياً حين تُغلق
-    req.onblocked = () => alert('أغلق بقية نوافذ النظام المفتوحة في المتصفح ليكتمل تحديث قاعدة البيانات.');
+    req.onblocked = () => notify('أغلق بقية نوافذ النظام المفتوحة في المتصفح ليكتمل تحديث قاعدة البيانات.');
     req.onsuccess = () => {
       const db = req.result;
       db.onversionchange = () => {
         db.close();
         opening = null;
-        alert('تم تحديث النظام في تبويب آخر، أعد تحميل الصفحة.');
+        notify('تم تحديث النظام في تبويب آخر، أعد تحميل الصفحة.');
       };
       db.onclose = () => { opening = null; }; // أغلقها المتصفح من نفسه (نفاد التخزين أو مسح البيانات): يُعاد الفتح عند أول طلب
       resolve(db);

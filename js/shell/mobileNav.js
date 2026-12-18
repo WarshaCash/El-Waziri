@@ -27,17 +27,21 @@ function tab(path, label, fallbackIcon) {
 }
 
 function quickSheet() {
-  const close = () => layer.remove();
+  const previous = document.activeElement;
+  const close = () => { document.removeEventListener('keydown', onKey); layer.remove(); previous?.focus?.(); };
+  const onKey = (event) => { if (event.key === 'Escape') close(); };
   const act = (text, run) => el('button', { className: 'qs-item', type: 'button', onclick: () => { close(); run(); } },
     el('b', { textContent: text }));
   const layer = el('div', { className: 'qsheet-layer no-print', onclick: (event) => { if (event.target === layer) close(); } },
-    el('div', { className: 'qsheet', role: 'dialog' },
+    el('div', { className: 'qsheet', role: 'dialog', ariaModal: 'true', ariaLabel: 'إجراء سريع' },
       el('div', { className: 'qs-grip' }),
       act('فاتورة جديدة', () => { location.hash = '#/invoices/new'; }),
       act('تحصيل دفعة', () => openPalette('collect')),
       act('إضافة عميل', () => { location.hash = '#/customers'; }),
       el('button', { className: 'qs-cancel', type: 'button', textContent: 'إغلاق', onclick: close })));
   document.body.append(layer);
+  document.addEventListener('keydown', onKey);
+  layer.querySelector('.qs-item')?.focus();
 }
 
 /** يبني الشريط بعد بناء القائمة الجانبية (يأخذ أيقوناتها) ويضيء التبويب الموافق للصفحة الحالية. */
@@ -52,7 +56,11 @@ export function initMobileNav() {
   document.body.append(bar);
   const paint = () => requestAnimationFrame(() => {
     const active = document.querySelector('#nav a.active')?.dataset.path;
-    bar.querySelectorAll('a.tab').forEach((a) => a.classList.toggle('active', a.dataset.path === active));
+    bar.querySelectorAll('a.tab').forEach((a) => {
+      const on = a.dataset.path === active;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
   });
   addEventListener('hashchange', paint);
   paint();

@@ -1,3 +1,4 @@
+import { confirmDialog } from '../../ui/dialog.js';
 import { el } from '../../core/dom.js';
 import { getAll } from '../../infrastructure/db/store.js';
 import { addPayment } from '../../infrastructure/repositories/ledgerRepository.js';
@@ -76,7 +77,7 @@ export async function openCollect(customerId, invoiceId = null) {
       const p = { opId, invoiceId: target.value || null, customerId: c.id, amountPiastres: parsePiastres(amt.value), paidAt: date.value, method, treasuryId: 'main', receiptNo: rc.value.trim() || null, notes: nt.value.trim() || null };
       const errs = validatePayment(p); if (errs.length) throw new Error(errs.join('، '));
       const rem = p.invoiceId ? remOf(p.invoiceId) : null;
-      if (rem !== null && p.amountPiastres > rem && !confirm(`المبلغ أكبر من المتبقي على الفاتورة (${formatEGP(rem)}). سيتحول الفرق إلى رصيد دائن للعميل. هل تريد المتابعة؟`)) { btn.disabled = false; return; }
+      if (rem !== null && p.amountPiastres > rem && !(await confirmDialog({ title: 'مبلغ أكبر من المتبقي', message: `المبلغ أكبر من المتبقي على الفاتورة (${formatEGP(rem)}).\nسيتحول الفرق إلى رصيد دائن للعميل.`, confirmText: 'متابعة التحصيل' }))) { btn.disabled = false; return; }
       const r = await addPayment(p); if (r.duplicate) throw new Error('هذه الدفعة سُجّلت من قبل');
       closeModal(); toast(`تم تحصيل ${formatEGP(p.amountPiastres)} من ${c.name}`); navigate();
     } catch (x) { err.textContent = x.message; btn.disabled = false; }

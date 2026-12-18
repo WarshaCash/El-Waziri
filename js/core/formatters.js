@@ -6,6 +6,8 @@ export function parsePiastres(input) {
   const [a, b = ''] = s.split('.');
   return parseInt(a, 10) * 100 + parseInt((b + '00').slice(0, 2), 10);
 }
+/** نص مبلغ للعرض داخل حقل إدخال: بفواصل آلاف وبلا كسور صفرية (150000 قرش → 1,500). */
+export const moneyInputText = p => (p / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 /** مبلغ بأرقام لاتينية موحّدة بلا كسور صفرية: 3,000 ج.م — 3,000.50 ج.م */
 export const formatEGP = p => { const a = Math.abs(p), fr = a % 100; return (p < 0 ? '−' : '') + Math.floor(a / 100).toLocaleString('en-US') + (fr ? '.' + String(fr).padStart(2, '0') : '') + ' ج.م'; };
 /** 2026-11-14 → 14 / 11 / 2026 */

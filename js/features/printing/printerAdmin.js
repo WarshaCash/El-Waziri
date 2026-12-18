@@ -1,6 +1,6 @@
 // تعريفات الطابعات ومقاسات الورق ومعايرة الطباعة بالمليمتر (لكل طابعة ولكل مقاس ورق).
 import { el } from '../../core/dom.js';
-import { toast } from '../../ui/ui.js';
+import { toast, toastUndo } from '../../ui/ui.js';
 import { getPapers, saveCustomPapers, getProfiles, saveProfiles, newProfile, PRINTER_TYPES, FEEDS, BUILTIN_PAPERS, paperSize } from '../../infrastructure/printerStore.js';
 import { calibrationPage, printPages } from './printing.js';
 import { uid } from '../../core/formatters.js';
@@ -35,7 +35,7 @@ export async function renderPrinters(v) {
         el('div', { className: 'actions' }, el('button', { className: 'btn', type: 'button', textContent: 'حفظ', onclick: run(async () => { await saveProfiles(profiles); toast('تم حفظ تعريف الطابعة'); await draw(); }) }),
           el('button', { className: 'btn light', type: 'button', textContent: 'طباعة صفحة معايرة', onclick: run(async () => { const pp = papers.find(q => q.id === calPaper) || papers[0], sz = paperSize(pp, p.orientation), h = sz.h || 200; printPages([calibrationPage({ w: sz.w, h })], { w: sz.w, h }, { title: 'صفحة معايرة' }); }) }),
           el('button', { className: 'btn light', type: 'button', textContent: 'نسخ', onclick: run(async () => { await saveProfiles([...profiles, { ...structuredClone(p), id: uid(), name: p.name + ' (نسخة)' }]); await draw(); }) }),
-          el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { if (profiles.length < 2) throw new Error('يجب بقاء تعريف طابعة واحد على الأقل'); if (confirm('حذف تعريف الطابعة؟')) { await saveProfiles(profiles.filter(x => x.id !== p.id)); await draw(); } }) })));
+          el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: run(async () => { if (profiles.length < 2) throw new Error('يجب بقاء تعريف طابعة واحد على الأقل'); const before = structuredClone(profiles); await saveProfiles(profiles.filter(x => x.id !== p.id)); await draw(); toastUndo(`تم حذف تعريف الطابعة «${p.name}»`, async () => { await saveProfiles(before); await draw(); }); }) })));
     });
     v.replaceChildren(el('div', { className: 'card' }, el('h3', { textContent: 'الطابعات' }),
       el('div', { className: 'actions' }, el('button', { className: 'btn', type: 'button', textContent: 'إضافة تعريف طابعة', onclick: run(async () => { await saveProfiles([...profiles, newProfile()]); await draw(); }) }))), ...profCards, paperCard);

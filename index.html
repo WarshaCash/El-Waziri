@@ -4,6 +4,8 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; frame-src 'self' blob: data:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="color-scheme" content="light dark">
+<script src="boot-theme.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,8 +16,8 @@
 <link rel="icon" type="image/png" href="assets/pwa/icon-192.png">
 <meta name="theme-color" content="#0B2A4A">
 <title>معرض و ورشة أولاد الحاج حمادة نافع وزيري</title>
-<link rel="stylesheet" href="css/app.css?v=519aaf7a1584">
-<link rel="stylesheet" href="css/mobile.css?v=519aaf7a1584">
+<link rel="stylesheet" href="css/app.css?v=a41cd4f4d571">
+<link rel="stylesheet" href="css/mobile.css?v=a41cd4f4d571">
 <link rel="stylesheet" href="css/print.css">
 </head>
 <body>
@@ -28,7 +30,8 @@
   <header class="topbar">
     <button id="toggle" aria-label="فتح/طي القائمة" title="فتح/طي القائمة"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
     <h1 id="title"></h1>
-    <button id="gsearch" class="search-btn" type="button" title="بحث سريع"><svg class="ic" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3M10.5 18a7.5 7.5 0 110-15 7.5 7.5 0 010 15z"/></svg><span>ابحث عن عميل…</span></button>
+    <button id="gsearch" class="search-btn" type="button" title="بحث سريع" aria-label="بحث سريع"><svg class="ic" viewBox="0 0 24 24"><path d="M21 21l-4.3-4.3M10.5 18a7.5 7.5 0 110-15 7.5 7.5 0 010 15z"/></svg><span>ابحث عن عميل…</span></button>
+    <button id="theme" type="button" title="الوضع الليلي" aria-label="الوضع الليلي" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/></svg></button>
     <div class="top-actions">
       <button id="qcollect" class="btn sm" type="button">تحصيل دفعة</button>
       <a id="qnew" class="btn sm" href="#/invoices/new">فاتورة جديدة</a>
@@ -36,6 +39,6 @@
   </header>
   <section id="view" tabindex="-1"></section>
 </main>
-<script src="js/bundle.js?v=519aaf7a1584"></script>
+<script src="js/bundle.js?v=a41cd4f4d571"></script>
 </body>
 </html>

@@ -1,15 +1,16 @@
 // حسابات النجارين: قائمة بكل النجارين مع تسديد سريع من السطر نفسه، وفتح الحساب الكامل عند الحاجة.
 // الدفع مقدماً هو الأصل: يُسدَّد للنجار قبل التنفيذ، ثم تُسجَّل البنود التي صمّمها فتُخصم من رصيده المقدَّم.
+import { confirmDialog } from '../../ui/dialog.js';
 import { el } from '../../core/dom.js';
 import { getAll, getKV, setKV } from '../../infrastructure/db/store.js';
 import { addMoney } from '../../infrastructure/repositories/ledgerRepository.js';
 import { deleteCarpenterForever, deleteExpenseForever } from '../../infrastructure/repositories/purgeRepository.js';
-import { formatEGP, formatDate, parsePiastres, localToday, uid } from '../../core/formatters.js';
+import { formatEGP, formatDate, parsePiastres, localToday, uid, moneyInputText } from '../../core/formatters.js';
 import {
   CARPENTER_PARTS_KEY, CARPENTER_PIECES, carpenterAccount, carpenterKey, carpenterPayments, carpentersFrom,
   lastPartRate, partsFor, validateCarpenterName, validateWorkLines, workTitle, workTotal,
 } from '../../domain/carpenters.js';
-import { toast } from '../../ui/ui.js';
+import { toast, toastUndo } from '../../ui/ui.js';
 import { navigate } from '../../shell/router.js';
 
 let selectedId = null; // النجار المفتوح حسابه (null = القائمة)
@@ -139,13 +140,14 @@ function partLine(carpenter, piece, name, hooks) {
   });
   const known = custom ? null : lastPartRate(carpenter, piece, name);
   const rate = field('cp-m', {
-    placeholder: 'الأجر', inputMode: 'decimal', title: 'أجر القطعة (ج.م)', value: draft.rate ?? (known ? String(known / 100) : ''),
+    placeholder: 'الأجر', inputMode: 'decimal', title: 'أجر القطعة (ج.م)', value: draft.rate ?? (known ? moneyInputText(known) : ''),
   });
   const sub = el('output', { className: 'cp-sub' });
   const add = el('button', { className: 'btn sm cp-add1', type: 'button', textContent: 'إضافة', onclick: () => hooks.add(self) });
   // خانة الحذف محجوزة في كل سطر: ظهور زر الحذف لا يحرّك زر الإضافة ولا باقي الخانات
   const del = custom ? el('button', {
-    className: 'cp-del', type: 'button', textContent: '✕', title: 'حذف هذا البند', onclick: () => hooks.remove(self),
+    className: 'cp-del', type: 'button', textContent: '✕', title: 'حذف هذا البند', ariaLabel: 'حذف هذا البند',
+    onclick: () => hooks.remove(self),
   }) : el('span', { className: 'cp-del-slot' });
   const node = el('div', { className: 'cp-part' + (custom ? ' custom' : '') },
     nameBox, el('span', { className: 'cp-eq', textContent: '=' }), count, rate, sub, add, del);
@@ -204,17 +206,21 @@ function workRow(carpenter, date, run, customParts) {
   return el('form', { className: 'cp-row cp-form', onsubmit: (e) => e.preventDefault() }, box);
 }
 
+/** زر أيقونة بلا نص: يُعطى اسماً يقرؤه قارئ الشاشة ويظهر كتلميح. */
+const labelled = (node, text) => { node.setAttribute('aria-label', text); node.title = text; return node; };
+
 /** دفعات التسديد بالتواريخ (الأحدث أولاً) مع إجماليها. */
 function paymentsTable(carpenter, expenses, run, root) {
   const pays = carpenterPayments(carpenter, expenses).sort(sortNewest);
   if (!pays.length) return el('div', { className: 'empty', textContent: 'لا توجد دفعات تسديد بعد.' });
   const drop = (e) => run(async () => {
-    if (!confirm(`حذف دفعة ${money(e.amountPiastres)} نهائياً؟ ستُمحى من حساب النجار ومن الخزينة كأنها لم تكن.`)) return;
+    const message = `حذف دفعة ${money(e.amountPiastres)} نهائياً؟\nستُمحى من حساب النجار ومن الخزينة كأنها لم تكن.`;
+    if (!(await confirmDialog({ title: 'حذف دفعة', message, confirmText: 'حذف نهائياً', danger: true }))) return;
     await deleteExpenseForever(e.id);
   }, () => reloadPage(root));
   const tr = (e) => el('tr', { className: 'cp-pay' }, el('td', { className: 'd', textContent: formatDate(e.date) }),
     el('td', { className: 'm', textContent: money(e.amountPiastres) }),
-    el('td', { className: 'x' }, button('✕', drop(e), 'btn sm danger')));
+    el('td', { className: 'x' }, labelled(button('✕', drop(e), 'btn sm danger'), 'حذف هذه الدفعة')));
   const sum = pays.reduce((s, e) => s + e.amountPiastres, 0);
   const foot = el('tr', { className: 'cp-sum' }, el('td', { className: 'd', textContent: `الإجمالي (${pays.length} دفعة)` }),
     el('td', { className: 'm', textContent: money(sum) }), el('td', { className: 'x' }));
@@ -222,17 +228,22 @@ function paymentsTable(carpenter, expenses, run, root) {
 }
 
 /** ما صمّمه النجار بالتواريخ (الأحدث أولاً). */
-function workTable(carpenter, run) {
+function workTable(carpenter, run, root) {
   const rows = [...(carpenter.work || [])].sort(sortNewest);
   if (!rows.length) return el('div', { className: 'empty', textContent: 'لم تُسجَّل تصميمات بعد.' });
   const drop = (w) => run(async () => {
-    if (!confirm(`حذف «${workTitle(w)} × ${w.count}»؟`)) return;
     const fresh = await readCarpenter(carpenter.id);
     await saveCarpenter({ ...fresh, work: fresh.work.filter((x) => x.id !== w.id) });
+    toastUndo(`تم حذف «${workTitle(w)} × ${w.count}»`, async () => {
+      const current = await readCarpenter(carpenter.id);
+      await saveCarpenter({ ...current, work: [...current.work, w] });
+      reloadPage(root);
+    });
   });
   const tr = (w) => el('tr', {}, el('td', { className: 'd', textContent: formatDate(w.date) }),
     el('td', { className: 't', textContent: `${workTitle(w)} × ${w.count}  (${money(w.unitPiastres)} للقطعة)` }),
-    el('td', { className: 'm', textContent: money(workTotal(w)) }), el('td', { className: 'x' }, button('✕', drop(w), 'btn sm danger')));
+    el('td', { className: 'm', textContent: money(workTotal(w)) }),
+    el('td', { className: 'x' }, labelled(button('✕', drop(w), 'btn sm danger'), 'حذف هذا التسجيل')));
   return el('table', { className: 'cp-hist work' }, el('tbody', {}, ...rows.map(tr)));
 }
 
@@ -241,7 +252,7 @@ const dropCarpenter = (carpenter, expenses, run, root) => run(async () => {
   const paid = carpenterPayments(carpenter, expenses).length;
   const text = `حذف النجار «${carpenter.name}» نهائياً مع ${(carpenter.work || []).length} تسجيل تصميم و${paid} دفعة؟`
     + '\nستُمحى دفعاته من الخزينة أيضاً كأنها لم تكن، ولا يمكن التراجع.';
-  if (!confirm(text)) return;
+  if (!(await confirmDialog({ title: 'حذف نجار', message: text, confirmText: 'حذف نهائياً', danger: true }))) return;
   await deleteCarpenterForever(carpenter.id);
   selectedId = null;
   toast('تم حذف النجار');
@@ -257,7 +268,7 @@ function accountView(root, carpenter, expenses, customParts, run) {
   return [head, summary(account), el('div', { className: 'cp-date' }, el('span', { textContent: 'التاريخ:' }), date),
     payRow(carpenter, account, date, run, root), workRow(carpenter, date, run, customParts),
     el('h4', { className: 'cp-sec', textContent: 'دفعات التسديد' }), paymentsTable(carpenter, expenses, run, root),
-    el('h4', { className: 'cp-sec', textContent: 'ما صمّمه النجار' }), workTable(carpenter, run),
+    el('h4', { className: 'cp-sec', textContent: 'ما صمّمه النجار' }), workTable(carpenter, run, root),
     button('حذف هذا النجار نهائياً', dropCarpenter(carpenter, expenses, run, root), 'btn danger sm')];
 }
 

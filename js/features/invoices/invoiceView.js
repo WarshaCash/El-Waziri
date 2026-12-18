@@ -1,4 +1,5 @@
 // شاشة عرض فاتورة واحدة (الدفعات والطباعة).
+import { promptDialog } from '../../ui/dialog.js';
 import { el } from '../../core/dom.js';
 import { formatDate, formatEGP, nowISO } from '../../core/formatters.js';
 import { invoiceTotals } from '../../domain/accounting.js';
@@ -11,6 +12,7 @@ import { getBackupFolder, printAs, savePdfCopy } from '../archive/archive.js';
 import { openCollect } from '../quickAccess/quick.js';
 import { clause } from './invoiceDefaults.js';
 import { getLayout, sheet } from './sheet.js';
+import { shareInvoicePdf } from './whatsappShare.js';
 
 export async function renderInvoice(v, params) {
   const id = params.get('id'), inv = await get('invoices', id); if (!inv) throw new Error('الفاتورة غير موجودة');
@@ -36,14 +38,38 @@ export async function renderInvoice(v, params) {
       printAs(customer?.name || 'فاتورة');
     } catch (x) { err.textContent = 'تعذّر حفظ سجل الطباعة: ' + x.message; }
   } });
+  // مشاركة PDF على واتساب (ملف الفاتورة الكاملة)
+  let waReady = null;
+  const waStatus = el('div', { className: 'wa-status no-print' });
+  waStatus.setAttribute('role', 'status');
+  const waText = el('span', { textContent: 'مشاركة واتساب' });
+  const waBtn = el('button', { className: 'btn wa', type: 'button', title: 'إرسال الفاتورة كملف PDF على واتساب' },
+    el('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: 18, height: 18 }), waText);
+  const waBusy = (busy) => {
+    waBtn.disabled = busy;
+    waText.textContent = busy ? 'جارٍ تجهيز PDF…' : waReady ? 'اضغط لإرسال الملف' : 'مشاركة واتساب';
+  };
+  waBtn.onclick = async () => {
+    err.textContent = ''; waStatus.replaceChildren(); waBusy(true);
+    try {
+      const r = await shareInvoicePdf(current, cl, waReady);
+      waReady = r.how === 'needs-tap' ? r.ready : null;
+      if (r.how === 'needs-tap') toast('الملف جاهز — اضغط الزر مرة أخرى لإرساله');
+      if (r.how === 'download') {
+        waStatus.append(el('b', {}, 'تم تنزيل الملف: ', el('bdi', { textContent: r.name })),
+          el('span', { textContent: 'افتح واتساب ثم أرفق الملف من زر 📎.' }),
+          el('a', { className: 'btn wa', href: r.link, target: '_blank', rel: 'noopener', textContent: 'فتح واتساب' }));
+      }
+    } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waBusy(false); }
+  };
   const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} — ${formatEGP(p.amountPiastres)} — ${p.method}` }),
     el('a', { className: 'btn light', href: `#/print?id=${id}&doc=receipt&pay=${p.id}`, textContent: 'إيصال' }),
-    el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = prompt('سبب إلغاء الدفعة (مطلوب):'); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
+    el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = await promptDialog({ title: 'إلغاء دفعة بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الدفعة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الدفعة', danger: true }); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
   v.append(
     el('div', { className: 'card no-print inv-bar' }, el('div', { className: 'inv-info' }, el('a', { href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '—' }), el('span', { className: 'pal-sub', textContent: formatDate(inv.invoiceDate) }),
       el('span', { className: 'chip ' + (t.remaining > 0 ? 'due' : 'ok'), textContent: t.remaining > 0 ? `المتبقي ${formatEGP(t.remaining)}` : 'مسددة بالكامل' })),
-      el('div', { className: 'actions' }, ...segs, printBtn, el('button', { className: 'btn', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) }), el('a', { className: 'btn light', href: `#/print?id=${id}`, textContent: 'طباعة بالقوالب' }), el('a', { className: 'btn light', href: `#/invoice/edit?id=${id}`, textContent: 'تعديل الفاتورة' }))),
-    err,
+      el('div', { className: 'actions' }, ...segs, printBtn, waBtn, el('button', { className: 'btn', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) }), el('a', { className: 'btn light', href: `#/print?id=${id}`, textContent: 'طباعة بالقوالب' }), el('a', { className: 'btn light', href: `#/invoice/edit?id=${id}`, textContent: 'تعديل الفاتورة' }))),
+    err, waStatus,
     el('details', { className: 'card no-print' }, el('summary', { textContent: `الدفعات (${active.length})` }), active.length ? payList : el('div', { className: 'empty', textContent: 'لا توجد دفعات.' })),
     holder);
   if (params?.get('print') === '1') { history.replaceState(null, '', `#/invoice?id=${id}`); setTimeout(() => printBtn.click(), 250); }

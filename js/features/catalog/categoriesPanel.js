@@ -1,3 +1,5 @@
+import { confirmDialog } from '../../ui/dialog.js';
+import { toastUndo } from '../../ui/ui.js';
 import { el } from '../../core/dom.js';
 import { DEFAULT_CATEGORIES, DEFAULT_STYLES } from '../../domain/catalog/catalog.js';
 import { kindLabel, categorySummary } from '../../domain/catalog/kinds/index.js';
@@ -8,8 +10,9 @@ export function createCategoriesPanel(ctx, { editCategory }) {
   const box = el('div', { className: 'card' });
 
   const removeButton = (category) => rowButton('حذف', async () => {
-    if (!confirm(`حذف القسم «${category.name}»؟`)) return;
+    const before = structuredClone(ctx.config);
     await ctx.persist({ ...ctx.config, categories: ctx.config.categories.filter((c) => c.id !== category.id) }, 'تم حذف القسم');
+    toastUndo(`تم حذف القسم «${category.name}»`, () => ctx.persist(before, 'تم التراجع عن حذف القسم'));
   }, true);
 
   const row = (category) => el('tr', {},
@@ -19,7 +22,11 @@ export function createCategoriesPanel(ctx, { editCategory }) {
     actionsCell(rowButton('تعديل', () => editCategory(category.id)), category.locked ? '' : removeButton(category)));
 
   const restoreDefaults = () => rowButton('استعادة الأقسام والاستايلات الافتراضية', async () => {
-    if (!confirm('سيُستبدل ما أضفته أو عدّلته بالقوائم الافتراضية. المتابعة؟')) return;
+    const ok = await confirmDialog({
+      title: 'استعادة القوائم الافتراضية', message: 'سيُستبدل ما أضفته أو عدّلته بالقوائم الافتراضية.',
+      confirmText: 'استعادة', danger: true,
+    });
+    if (!ok) return;
     const defaults = { styles: [...DEFAULT_STYLES], categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })) };
     await ctx.persist(defaults, 'تمت استعادة القوائم الافتراضية');
   }, true);
