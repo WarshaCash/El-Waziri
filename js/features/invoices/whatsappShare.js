@@ -7,7 +7,7 @@ import { invoiceTotals } from '../../domain/accounting.js';
 import { businessNameFrom } from '../../domain/expenses.js';
 import { getKV } from '../../infrastructure/db/store.js';
 import { safeName } from '../../infrastructure/backup.js';
-import { invoicePdfBytes, savePdfBytes } from '../archive/archive.js';
+import { invoiceRender, savePdfBytes } from '../archive/archive.js';
 
 /** رقم واتساب الدولي من رقم مصري محلي (01012345678 → 201012345678)، أو '' إن لم يكن صالحاً. */
 export function whatsappNumber(phone) {
@@ -48,37 +48,32 @@ export function invoiceFullText({ customer, invoice, items, totals, business }) 
 const canShareFile = (file) => typeof navigator.canShare === 'function' && typeof navigator.share === 'function'
   && navigator.canShare({ files: [file] });
 
-/** يجهّز ملف PDF للفاتورة الكاملة ونص الرسالة (عملية بطيئة على الهاتف، لذلك تُنفَّذ مسبقاً قبل الضغط). */
+/** يجهّز ملف PDF وصور الفاتورة الكاملة مسبقاً (عملية بطيئة على الهاتف، لذلك تُنفَّذ قبل الضغط). */
 export async function prepareInvoicePdf(data, clause) {
-  const { customer, invoice } = data;
-  const totals = invoiceTotals(data.items, data.payments, invoice);
-  const business = businessNameFrom(await getKV('settings', 'printBiz', null));
-  const bytes = await invoicePdfBytes(data, clause);
-  const name = `فاتورة ${safeName(customer?.name || 'عميل')}.pdf`;
-  return { bytes, name, text: invoiceMessage({ customer, invoice, totals, business }), full: invoiceFullText({ customer, invoice, items: data.items, totals, business }) };
+  const { customer } = data;
+  const { pdf, jpegs } = await invoiceRender(data, clause);
+  const base = `فاتورة ${safeName(customer?.name || 'عميل')}`;
+  const pdfFile = new File([pdf], `${base}.pdf`, { type: 'application/pdf' });
+  const images = jpegs.map((b, i) => new File([b], jpegs.length > 1 ? `${base} ${i + 1}.jpg` : `${base}.jpg`, { type: 'image/jpeg' }));
+  return { pdf, pdfFile, images, name: pdfFile.name };
 }
 
 /**
- * يشارك PDF الفاتورة الكاملة. النتيجة:
- *  - { how: 'shared' } فُتحت نافذة المشاركة، أو { how: 'cancelled' } أغلقها المستخدم.
- *  - { how: 'needs-tap', ready } انتهت مهلة لمسة المستخدم أثناء تجهيز الملف: الملف جاهز ويُمرَّر ready في الضغطة التالية.
- *  - { how: 'download', name, link } لا تدعم المنصة مشاركة الملفات: نُزِّل الملف ويُفتح واتساب عبر link.
- * مهم: عند تمرير ready يُستدعى navigator.share بشكل متزامن داخل الضغطة (شرط المتصفحات لفتح نافذة المشاركة).
+ * يشارك ملف الفاتورة الكاملة (PDF أو صور) عبر نافذة المشاركة الأصلية فيختار المستخدم واتساب ثم جهة الاتصال.
+ * يُستدعى navigator.share بشكل متزامن داخل الضغطة (شرط المتصفحات). النتيجة:
+ *  { how: 'shared' } | { how: 'cancelled' } | { how: 'unsupported', name } (نُزِّل الملف) | { how: 'error', error }
  */
-export async function shareInvoicePdf(data, clause, ready = null) {
-  const { customer } = data;
-  const prepared = ready || await prepareInvoicePdf(data, clause);
-  const { bytes, name, text } = prepared;
-  const file = new File([bytes], name, { type: 'application/pdf' });
-  if (canShareFile(file)) {
-    try {
-      await navigator.share({ files: [file], text, title: name });
-      return { how: 'shared' };
-    } catch (error) {
-      if (error?.name === 'AbortError') return { how: 'cancelled' };
-      // أي خطأ آخر من نافذة المشاركة: نكمل بالطريقة البديلة بدل أن يضيع الملف
-    }
+export async function shareInvoiceFiles(prepared, kind, customer) {
+  const files = kind === 'image' ? prepared.images : [prepared.pdfFile];
+  if (!(typeof navigator.canShare === 'function' && typeof navigator.share === 'function' && navigator.canShare({ files }))) {
+    await savePdfBytes(prepared.pdf, prepared.name, customer, null);
+    return { how: 'unsupported', name: prepared.name };
   }
-  await savePdfBytes(bytes, name, customer, null);
-  return { how: 'download', name, link: whatsappLink(whatsappNumber(customer?.phone), prepared.full || text) };
+  try {
+    await navigator.share({ files });
+    return { how: 'shared' };
+  } catch (error) {
+    if (error?.name === 'AbortError') return { how: 'cancelled' };
+    return { how: 'error', error };
+  }
 }
