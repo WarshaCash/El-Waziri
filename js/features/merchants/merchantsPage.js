@@ -10,6 +10,7 @@ import {
 import { toLatinDigits } from '../../core/validators.js';
 import { lab } from '../../ui/controls.js';
 import { toast, toastUndo } from '../../ui/ui.js';
+import { focusIn, mountFab } from '../../ui/fab.js';
 import { navigate } from '../../shell/router.js';
 import { createItemBuilder } from '../invoices/editor/itemBuilder.js';
 import { itemsTable } from '../invoices/editor/itemsTable.js';
@@ -280,10 +281,15 @@ export async function renderMerchants(view, params) {
   const merchant = merchants.find((m) => m.id === params.get('m'));
   if (!merchant) {
     const draft = pendingMerchant(params, merchants);
-    return view.append(...(draft ? await newInvoice(draft, true) : merchantsList({ merchants, invoices })));
+    if (draft) return view.append(...(await newInvoice(draft, true)));
+    view.append(...merchantsList({ merchants, invoices }));
+    mountFab(view).set('تاجر جديد', () => focusIn(view, 'input[list="merchant-names"]'));
+    return undefined;
   }
   const inv = invoices.find((i) => i.id === params.get('i') && i.merchantId === merchant.id);
   if (inv) return view.append(...(await invoiceView(merchant, inv)));
   if (params.get('new') === '1') return view.append(...(await newInvoice(merchant)));
-  return view.append(...merchantFile(merchant, invoices, merchants));
+  view.append(...merchantFile(merchant, invoices, merchants));
+  mountFab(view).set('فاتورة جديدة', () => { location.hash = `#/merchants?m=${merchant.id}&new=1`; });
+  return undefined;
 }

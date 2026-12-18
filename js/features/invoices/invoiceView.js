@@ -24,9 +24,12 @@ export async function renderInvoice(v, params) {
   const data = current, holder = el('div'), err = el('div', { className: 'err no-print' });
   const render = () => holder.replaceChildren(sheet(data, cl, { ...layout, mode }));
   render();
-  const segs = [['letterhead', 'عرض الفاتورة'], ['full', 'فاتورة كاملة']].map(([m, tx]) => { const b = el('button', { className: 'seg' + (m === mode ? ' on' : ''), type: 'button', textContent: tx }); b.onclick = () => { mode = m; segs.forEach(s => s.classList.toggle('on', s === b)); render(); }; return b; });
+  // مفتاح صغير ملاصق للمعاينة: «عرض الفاتورة» (الجدول فقط) / «فاتورة كاملة»
+  const segs = [['letterhead', 'عرض الفاتورة'], ['full', 'فاتورة كاملة']].map(([m, tx]) => { const b = el('button', { className: 'seg seg-sm' + (m === mode ? ' on' : ''), type: 'button', textContent: tx }); b.setAttribute('aria-pressed', String(m === mode)); b.onclick = () => { mode = m; segs.forEach(s => { s.classList.toggle('on', s === b); s.setAttribute('aria-pressed', String(s === b)); }); render(); }; return b; });
+  const viewToggle = el('div', { className: 'view-toggle no-print', role: 'group' }, ...segs);
+  viewToggle.setAttribute('aria-label', 'طريقة عرض الفاتورة');
   // الطباعة تحفظ لقطة من الفاتورة الحالية (تُستعمل في «طباعة بالقوالب») ثم تطبع ما هو معروض
-  const printBtn = el('button', { className: 'btn', type: 'button', textContent: 'طباعة', onclick: async () => {
+  const printBtn = el('button', { className: 'btn prime', type: 'button', textContent: 'طباعة', onclick: async () => {
     err.textContent = '';
     const folder = autoPdf ? await getBackupFolder(true) : null;
     try {
@@ -44,7 +47,7 @@ export async function renderInvoice(v, params) {
   const waStatus = el('div', { className: 'wa-status no-print' });
   waStatus.setAttribute('role', 'status');
   const mkWa = (label, title) => { const t = el('span', { textContent: label }); const b = el('button', { className: 'btn wa', type: 'button', title }, el('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: 18, height: 18 }), t); return { b, t }; };
-  const waImg = mkWa('مشاركة', 'إرسال الفاتورة الكاملة كصورة على واتساب');
+  const waImg = mkWa('مشاركة', 'إرسال الفاتورة الكاملة كصورة على واتساب'); waImg.b.classList.add('prime');
   const waRefresh = (busy) => {
     waImg.b.disabled = busy || waPreparing;
     waImg.t.textContent = busy ? 'جارٍ الفتح…' : waPreparing ? 'جارٍ تجهيز الصورة…' : 'مشاركة';
@@ -69,12 +72,27 @@ export async function renderInvoice(v, params) {
   const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} — ${formatEGP(p.amountPiastres)} — ${p.method}` }),
     el('a', { className: 'btn light', href: `#/print?id=${id}&doc=receipt&pay=${p.id}`, textContent: 'إيصال' }),
     el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = await promptDialog({ title: 'إلغاء دفعة بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الدفعة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الدفعة', danger: true }); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
+  // الأزرار الثلاثة الأهم ظاهرة وكبيرة، والباقي داخل «المزيد»
+  const collectBtn = el('button', { className: 'btn prime', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) });
+  const menuItem = (href, text) => { const a = el('a', { className: 'menu-item', href, textContent: text }); a.setAttribute('role', 'menuitem'); return a; };
+  const menu = el('div', { className: 'more-menu', hidden: true }, menuItem(`#/print?id=${id}`, 'طباعة بالقوالب'), menuItem(`#/invoice/edit?id=${id}`, 'تعديل الفاتورة'));
+  menu.setAttribute('role', 'menu');
+  const moreBtn = el('button', { className: 'btn light more-btn', type: 'button', textContent: 'المزيد ▾' });
+  moreBtn.setAttribute('aria-haspopup', 'menu'); moreBtn.setAttribute('aria-expanded', 'false');
+  const more = el('div', { className: 'more' }, moreBtn, menu);
+  const setMenu = open => { menu.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open)); };
+  moreBtn.onclick = e => { e.stopPropagation(); setMenu(menu.hidden); };
+  menu.onclick = () => setMenu(false);
+  const outside = e => { if (!more.isConnected) { document.removeEventListener('click', outside); document.removeEventListener('keydown', esc); } else if (!more.contains(e.target)) setMenu(false); };
+  const esc = e => { if (e.key === 'Escape') setMenu(false); };
+  document.addEventListener('click', outside); document.addEventListener('keydown', esc);
   v.append(
-    el('div', { className: 'card no-print inv-bar' }, el('div', { className: 'inv-info' }, el('a', { href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '—' }), el('span', { className: 'pal-sub', textContent: formatDate(inv.invoiceDate) }),
-      el('span', { className: 'chip ' + (t.remaining > 0 ? 'due' : 'ok'), textContent: t.remaining > 0 ? `المتبقي ${formatEGP(t.remaining)}` : 'مسددة بالكامل' })),
-      el('div', { className: 'actions' }, ...segs, printBtn, waImg.b, el('button', { className: 'btn', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) }), el('a', { className: 'btn light', href: `#/print?id=${id}`, textContent: 'طباعة بالقوالب' }), el('a', { className: 'btn light', href: `#/invoice/edit?id=${id}`, textContent: 'تعديل الفاتورة' }))),
+    el('div', { className: 'card no-print inv-top' },
+      el('div', { className: 'inv-line' }, el('a', { className: 'inv-cust', href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '—' }), el('span', { className: 'inv-date', textContent: formatDate(inv.invoiceDate) }),
+        el('span', { className: 'chip ' + (t.remaining > 0 ? 'due' : 'ok'), textContent: t.remaining > 0 ? `المتبقي ${formatEGP(t.remaining)}` : 'مسددة بالكامل' })),
+      el('div', { className: 'inv-actions' }, waImg.b, collectBtn, printBtn, more)),
     err, waStatus,
     el('details', { className: 'card no-print' }, el('summary', { textContent: `الدفعات (${active.length})` }), active.length ? payList : el('div', { className: 'empty', textContent: 'لا توجد دفعات.' })),
-    holder);
+    viewToggle, holder);
   if (params?.get('print') === '1') { history.replaceState(null, '', `#/invoice?id=${id}`); setTimeout(() => printBtn.click(), 250); }
 }

@@ -44,13 +44,25 @@ export function buildWatermark(wm, area) {
   return el('div', { className: 'wm', style: box }, img);
 }
 
-/** يضبط حجم اسم المعرض في الترويسة ليبقى في سطر واحد مهما كان طول الاسم أو نوع الخط المتاح على الجهاز.
- *  يُستدعى بعد إدراج الورقة في الصفحة (القياس يحتاج تخطيطاً فعلياً). هامش أمان 8% لاختلاف الخطوط عند التحويل إلى صورة/PDF. */
-export function fitHeadTitle(root) {
-  root.querySelectorAll('.sh-head h2').forEach(h => {
-    const box = h.parentElement; h.style.whiteSpace = 'nowrap';
-    const avail = box.clientWidth * 0.92; if (!avail) return;
-    let size = parseFloat(getComputedStyle(h).fontSize);
-    for (let i = 0; i < 40 && h.scrollWidth > avail && size > 10; i++) { size -= 0.5; h.style.fontSize = size + 'px'; }
+/** يصغّر خط العنصر خطوة خطوة حتى يتسع في العرض المتاح (أدنى حجم 10px). */
+function shrinkToFit(node, available, min = 10) {
+  if (!available) return;
+  let size = parseFloat(getComputedStyle(node).fontSize);
+  for (let i = 0; i < 60 && node.scrollWidth > available && size > min; i++) { size -= 0.5; node.style.fontSize = size + 'px'; }
+}
+
+/** يجعل نصوص الترويسة (الاسم والشعار الفرعي) وشريط بيانات العميل في سطر واحد مهما كان طول النص أو نوع الخط على الجهاز.
+ *  يُستدعى بعد إدراج الورقة في الصفحة (القياس يحتاج تخطيطاً فعلياً)، وبهامش أمان 8% لاختلاف الخطوط عند التحويل إلى صورة/PDF. */
+export function fitSheetText(root) {
+  root.querySelectorAll('.sh-head .sh-txt').forEach(box => {
+    const width = box.clientWidth * 0.92;
+    box.querySelectorAll('h2,.sh-tag').forEach(n => { n.style.whiteSpace = 'nowrap'; shrinkToFit(n, width); });
+    box.querySelectorAll('.sh-sub span').forEach(n => { n.style.whiteSpace = 'nowrap'; shrinkToFit(n, width * 0.7); });
+  });
+  root.querySelectorAll('.sh-cust').forEach(strip => {
+    const cells = [...strip.querySelectorAll('.cf')], over = () => strip.scrollWidth > strip.clientWidth + 1;
+    let size = parseFloat(getComputedStyle(cells[0] || strip).fontSize);
+    for (let i = 0; i < 20 && over() && size > 11; i++) { size -= 0.5; cells.forEach(c => { c.style.fontSize = size + 'px'; }); }
+    if (over() && cells[0]) cells[0].style.flex = '1 1 0'; // اسم طويل جداً: يُقصّ بنقاط بدل أن يخرج من الشريط
   });
 }

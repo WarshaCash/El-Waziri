@@ -50,14 +50,14 @@ function itemRows(d, showPrice) {
       const tr = el('tr', { className: k === rs - 1 ? 'last' : '' });
       if (k === 0) tr.append(tds(n + 1, rs, 'mid c'), tds(i.category, rs, 'mid'));
       tr.append(td(ln.text, 'pre'), td(ln.size, 'sz'));
-      if (k === 0) { tr.append(tds(i.qty, rs, 'mid c')); if (showPrice) tr.append(tds(i.unitPricePiastres > 0 ? formatEGP(i.qty * i.unitPricePiastres) : '—', rs, 'mid c')); }
+      if (k === 0) { tr.append(tds(i.qty, rs, 'mid c num')); if (showPrice) tr.append(tds(i.unitPricePiastres > 0 ? formatEGP(i.qty * i.unitPricePiastres) : '—', rs, 'mid c amt')); }
       rows.push(tr);
     });
   });
   return rows;
 }
 const payTable = pays => el('div', {}, el('h3', { textContent: 'سجل الدفعات المسددة بالتاريخ' }), el('table', { className: 'sh-pay' }, el('thead', {}, el('tr', {}, ...['التاريخ', 'المبلغ', 'طريقة الدفع', 'سند القبض', 'ملاحظات'].map(x => el('th', { textContent: x })))),
-  el('tbody', {}, ...pays.map(p => el('tr', {}, td(formatDate(p.paidAt)), td(formatEGP(p.amountPiastres)), td(p.method), td(p.receiptNo || '—'), td(p.notes || '—'))))));
+  el('tbody', {}, ...pays.map(p => el('tr', {}, td(formatDate(p.paidAt)), td(formatEGP(p.amountPiastres), 'amt'), td(p.method), td(p.receiptNo || '—'), td(p.notes || '—'))))));
 const sumTable = t => {
   const sum = [['الإجمالي', t.net, 'net'], ['المدفوعات', t.paid, 'paid'], ['المتبقي', t.remaining, 'due']];
   if (t.credit) sum.push(['رصيد دائن للعميل (زيادة عن المطلوب)', t.credit, 'credit']);

@@ -12,8 +12,10 @@ import {
 } from '../../domain/carpenters.js';
 import { toast, toastUndo } from '../../ui/ui.js';
 import { navigate } from '../../shell/router.js';
+import { focusIn, mountFab } from '../../ui/fab.js';
 
 let selectedId = null; // النجار المفتوح حسابه (null = القائمة)
+let fab = null; // الزر العائم: يظهر ما دامت بطاقة النجارين في الشاشة، ويتبدّل بين «نجار جديد» و«تسديد»
 const memory = { piece: '', drafts: {} }; // آخر عفش اختير + ما كُتب في السطور ولم يُسجَّل بعد (يبقى بعد تحديث البطاقة)
 
 const piastres = (input) => { try { return parsePiastres(input.value); } catch { return 0; } };
@@ -287,6 +289,9 @@ async function draw(root, jump = false) {
   const body = open ? accountView(root, open, expenses, customParts, run) : listView(root, carpenters, expenses, run);
   root.replaceChildren(el('h3', { textContent: 'حسابات النجارين' }), error, ...body);
   if (jump) root.scrollIntoView({ block: 'start' });
+  const view = document.getElementById('view');
+  if ((!fab || !fab.btn.isConnected) && view) fab = mountFab(view, { watch: root });
+  fab?.set(open ? 'تسديد' : 'نجار جديد', () => focusIn(root, open ? '.cp-row:not(.cp-form) .cp-m' : '.cp-add .cp-name'));
 }
 
 /** بطاقة حسابات النجارين (تُحدّث نفسها دون إعادة تحميل الصفحة). */

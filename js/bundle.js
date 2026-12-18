@@ -1269,6 +1269,37 @@ async function openDeleteInvoice(inv, customerName, t, onDone) {
 
 return {openDeleteInvoice};
 })();
+__m["ui/fab"] = (() => {
+// زر إضافة عائم أسفل الشاشة (يصل إليه الإبهام). watch = عنصر: يظهر الزر فقط ما دام هذا العنصر ظاهراً في الشاشة.
+const {el} = __m["core/dom"];
+
+function mountFab(host, { watch = null } = {}) {
+  const txt = el('span', { className: 'fab-txt' });
+  const btn = el('button', { className: 'fab no-print', type: 'button' }, el('span', { className: 'fab-plus', textContent: '＋' }), txt);
+  host.append(btn);
+  let io = null;
+  if (watch && 'IntersectionObserver' in window) {
+    btn.hidden = true;
+    io = new IntersectionObserver(([e]) => { btn.hidden = !e.isIntersecting; });
+    io.observe(watch);
+  }
+  return {
+    btn,
+    set(label, onclick) { txt.textContent = label; btn.setAttribute('aria-label', label); btn.onclick = onclick; },
+    remove() { io?.disconnect(); btn.remove(); },
+  };
+}
+
+/** ينقل الشاشة إلى حقل داخل root ويفعّل الكتابة فيه. */
+function focusIn(root, selector) {
+  const target = root.querySelector(selector);
+  if (!target) return;
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  setTimeout(() => target.focus({ preventScroll: true }), 280);
+}
+
+return {mountFab, focusIn};
+})();
 __m["features/expenses/carpentersPanel"] = (() => {
 // حسابات النجارين: قائمة بكل النجارين مع تسديد سريع من السطر نفسه، وفتح الحساب الكامل عند الحاجة.
 // الدفع مقدماً هو الأصل: يُسدَّد للنجار قبل التنفيذ، ثم تُسجَّل البنود التي صمّمها فتُخصم من رصيده المقدَّم.
@@ -1282,8 +1313,10 @@ const {CARPENTER_PARTS_KEY, CARPENTER_PIECES, carpenterAccount, carpenterKey, ca
   lastPartRate, partsFor, validateCarpenterName, validateWorkLines, workTitle, workTotal,} = __m["domain/carpenters"];
 const {toast, toastUndo} = __m["ui/ui"];
 const {navigate} = __m["shell/router"];
+const {focusIn, mountFab} = __m["ui/fab"];
 
 let selectedId = null; // النجار المفتوح حسابه (null = القائمة)
+let fab = null; // الزر العائم: يظهر ما دامت بطاقة النجارين في الشاشة، ويتبدّل بين «نجار جديد» و«تسديد»
 const memory = { piece: '', drafts: {} }; // آخر عفش اختير + ما كُتب في السطور ولم يُسجَّل بعد (يبقى بعد تحديث البطاقة)
 
 const piastres = (input) => { try { return parsePiastres(input.value); } catch { return 0; } };
@@ -1557,6 +1590,9 @@ async function draw(root, jump = false) {
   const body = open ? accountView(root, open, expenses, customParts, run) : listView(root, carpenters, expenses, run);
   root.replaceChildren(el('h3', { textContent: 'حسابات النجارين' }), error, ...body);
   if (jump) root.scrollIntoView({ block: 'start' });
+  const view = document.getElementById('view');
+  if ((!fab || !fab.btn.isConnected) && view) fab = mountFab(view, { watch: root });
+  fab?.set(open ? 'تسديد' : 'نجار جديد', () => focusIn(root, open ? '.cp-row:not(.cp-form) .cp-m' : '.cp-add .cp-name'));
 }
 
 /** بطاقة حسابات النجارين (تُحدّث نفسها دون إعادة تحميل الصفحة). */
@@ -2528,18 +2564,30 @@ function buildWatermark(wm, area) {
   return el('div', { className: 'wm', style: box }, img);
 }
 
-/** يضبط حجم اسم المعرض في الترويسة ليبقى في سطر واحد مهما كان طول الاسم أو نوع الخط المتاح على الجهاز.
- *  يُستدعى بعد إدراج الورقة في الصفحة (القياس يحتاج تخطيطاً فعلياً). هامش أمان 8% لاختلاف الخطوط عند التحويل إلى صورة/PDF. */
-function fitHeadTitle(root) {
-  root.querySelectorAll('.sh-head h2').forEach(h => {
-    const box = h.parentElement; h.style.whiteSpace = 'nowrap';
-    const avail = box.clientWidth * 0.92; if (!avail) return;
-    let size = parseFloat(getComputedStyle(h).fontSize);
-    for (let i = 0; i < 40 && h.scrollWidth > avail && size > 10; i++) { size -= 0.5; h.style.fontSize = size + 'px'; }
+/** يصغّر خط العنصر خطوة خطوة حتى يتسع في العرض المتاح (أدنى حجم 10px). */
+function shrinkToFit(node, available, min = 10) {
+  if (!available) return;
+  let size = parseFloat(getComputedStyle(node).fontSize);
+  for (let i = 0; i < 60 && node.scrollWidth > available && size > min; i++) { size -= 0.5; node.style.fontSize = size + 'px'; }
+}
+
+/** يجعل نصوص الترويسة (الاسم والشعار الفرعي) وشريط بيانات العميل في سطر واحد مهما كان طول النص أو نوع الخط على الجهاز.
+ *  يُستدعى بعد إدراج الورقة في الصفحة (القياس يحتاج تخطيطاً فعلياً)، وبهامش أمان 8% لاختلاف الخطوط عند التحويل إلى صورة/PDF. */
+function fitSheetText(root) {
+  root.querySelectorAll('.sh-head .sh-txt').forEach(box => {
+    const width = box.clientWidth * 0.92;
+    box.querySelectorAll('h2,.sh-tag').forEach(n => { n.style.whiteSpace = 'nowrap'; shrinkToFit(n, width); });
+    box.querySelectorAll('.sh-sub span').forEach(n => { n.style.whiteSpace = 'nowrap'; shrinkToFit(n, width * 0.7); });
+  });
+  root.querySelectorAll('.sh-cust').forEach(strip => {
+    const cells = [...strip.querySelectorAll('.cf')], over = () => strip.scrollWidth > strip.clientWidth + 1;
+    let size = parseFloat(getComputedStyle(cells[0] || strip).fontSize);
+    for (let i = 0; i < 20 && over() && size > 11; i++) { size -= 0.5; cells.forEach(c => { c.style.fontSize = size + 'px'; }); }
+    if (over() && cells[0]) cells[0].style.flex = '1 1 0'; // اسم طويل جداً: يُقصّ بنقاط بدل أن يخرج من الشريط
   });
 }
 
-return {buildHead, buildFoot, buildWatermark, fitHeadTitle};
+return {buildHead, buildFoot, buildWatermark, fitSheetText};
 })();
 __m["features/invoices/sheet"] = (() => {
 const {el} = __m["core/dom"];
@@ -2594,14 +2642,14 @@ function itemRows(d, showPrice) {
       const tr = el('tr', { className: k === rs - 1 ? 'last' : '' });
       if (k === 0) tr.append(tds(n + 1, rs, 'mid c'), tds(i.category, rs, 'mid'));
       tr.append(td(ln.text, 'pre'), td(ln.size, 'sz'));
-      if (k === 0) { tr.append(tds(i.qty, rs, 'mid c')); if (showPrice) tr.append(tds(i.unitPricePiastres > 0 ? formatEGP(i.qty * i.unitPricePiastres) : '—', rs, 'mid c')); }
+      if (k === 0) { tr.append(tds(i.qty, rs, 'mid c num')); if (showPrice) tr.append(tds(i.unitPricePiastres > 0 ? formatEGP(i.qty * i.unitPricePiastres) : '—', rs, 'mid c amt')); }
       rows.push(tr);
     });
   });
   return rows;
 }
 const payTable = pays => el('div', {}, el('h3', { textContent: 'سجل الدفعات المسددة بالتاريخ' }), el('table', { className: 'sh-pay' }, el('thead', {}, el('tr', {}, ...['التاريخ', 'المبلغ', 'طريقة الدفع', 'سند القبض', 'ملاحظات'].map(x => el('th', { textContent: x })))),
-  el('tbody', {}, ...pays.map(p => el('tr', {}, td(formatDate(p.paidAt)), td(formatEGP(p.amountPiastres)), td(p.method), td(p.receiptNo || '—'), td(p.notes || '—'))))));
+  el('tbody', {}, ...pays.map(p => el('tr', {}, td(formatDate(p.paidAt)), td(formatEGP(p.amountPiastres), 'amt'), td(p.method), td(p.receiptNo || '—'), td(p.notes || '—'))))));
 const sumTable = t => {
   const sum = [['الإجمالي', t.net, 'net'], ['المدفوعات', t.paid, 'paid'], ['المتبقي', t.remaining, 'due']];
   if (t.credit) sum.push(['رصيد دائن للعميل (زيادة عن المطلوب)', t.credit, 'credit']);
@@ -3960,7 +4008,7 @@ return {LOGO_DATA};
 __m["features/archive/archive"] = (() => {
 const {el} = __m["core/dom"];
 const {sheet, getLayout} = __m["features/invoices/sheet"];
-const {fitHeadTitle} = __m["features/invoices/sheetFrame"];
+const {fitSheetText} = __m["features/invoices/sheetFrame"];
 const {pdfFromJpegs} = __m["infrastructure/pdf"];
 const {loadHandle, writeFileTo, safeName, customerFolderName} = __m["infrastructure/backup"];
 const {LOGO_DATA} = __m["infrastructure/assets/logoData"];
@@ -3980,22 +4028,27 @@ async function getBackupFolder(ask) {
   return null;
 }
 /** يعرض الفاتورة الكاملة خارج الشاشة ويحوّلها إلى صفحات JPEG (A4). */
-async function renderPages(data, clause) {
+async function renderPages(data, clause, { trim = false } = {}) {
   const node = sheet(data, clause, { ...(await getLayout()), mode: 'full', noZoom: true }); node.classList.add('pdf'); const k = Number(node.dataset.fitScale || 1);
   const host = el('div', { style: `position:fixed;left:-12000px;top:0;width:${W}px;background:#fff` }, node); document.body.append(host);
   try {
     await new Promise(r => setTimeout(r, 60));
-    fitHeadTitle(node); // اسم المعرض في سطر واحد دائماً داخل الصورة/PDF
-    const nat = node.offsetHeight, pages = k < 1 ? 1 : Math.max(1, Math.ceil(nat / PH)), H = k < 1 ? Math.max(nat, PH) : pages * PH; node.style.minHeight = H + 'px';
+    fitSheetText(node); // الترويسة وشريط العميل في سطر واحد دائماً داخل الصورة/PDF
+    if (trim) node.classList.add('trim'); // صورة المشاركة: الارتفاع بقدر المحتوى بلا فراغ أبيض قبل التذييل
+    const nat = node.offsetHeight, short = trim && k >= 1 && nat <= PH;
+    const pages = short || k < 1 ? 1 : Math.max(1, Math.ceil(nat / PH)), H = short ? nat : k < 1 ? Math.max(nat, PH) : pages * PH; node.style.minHeight = H + 'px';
     const clone = node.cloneNode(true); inlineStyles(node, clone);
+    // الصورة المضمّنة بلا لغة للمستند: يختار المتصفح خطاً عربياً بديلاً أعرض فتنكسر الأسطر؛ تحديد اللغة يعيد نفس خط الشاشة
+    clone.setAttribute('lang', 'ar'); clone.setAttribute('xml:lang', 'ar'); clone.setAttribute('dir', 'rtl');
     clone.querySelectorAll('img.logo').forEach(i => { if (LOGO_DATA) i.setAttribute('src', LOGO_DATA); else i.remove(); });
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject x="0" y="0" width="${W}" height="${H}">${new XMLSerializer().serializeToString(clone)}</foreignObject></svg>`;
     const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('تعذّر تحويل الفاتورة إلى صورة')); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
     const big = document.createElement('canvas'); big.width = W * S; big.height = H * S; const g = big.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, big.width, big.height); g.drawImage(img, 0, 0, big.width, big.height);
     const out = [];
     for (let p = 0; p < pages; p++) {
-      const c = document.createElement('canvas'); c.width = W * S; c.height = PH * S; const cg = c.getContext('2d'); cg.fillStyle = '#fff'; cg.fillRect(0, 0, c.width, c.height);
-      if (k < 1) { const sc = PH / H, dw = big.width * sc; cg.drawImage(big, 0, 0, big.width, big.height, (c.width - dw) / 2, 0, dw, c.height); } // لم يكفِ أقصى ضغط: تصغير الصفحة كلها لتتسع في ورقة واحدة
+      const c = document.createElement('canvas'); c.width = W * S; c.height = (short ? H : PH) * S; const cg = c.getContext('2d'); cg.fillStyle = '#fff'; cg.fillRect(0, 0, c.width, c.height);
+      if (short) cg.drawImage(big, 0, 0);
+      else if (k < 1) { const sc = PH / H, dw = big.width * sc; cg.drawImage(big, 0, 0, big.width, big.height, (c.width - dw) / 2, 0, dw, c.height); } // لم يكفِ أقصى ضغط: تصغير الصفحة كلها لتتسع في ورقة واحدة
       else cg.drawImage(big, 0, p * PH * S, W * S, PH * S, 0, 0, W * S, PH * S);
       const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('تعذّر إنشاء الصورة')), 'image/jpeg', 0.92));
       out.push({ data: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height });
@@ -4009,7 +4062,7 @@ async function invoicePdfBytes(data, clause) {
 }
 /** صور JPEG للفاتورة الكاملة (صورة لكل صفحة) للمشاركة. */
 async function invoiceImages(data, clause) {
-  return (await renderPages(data, clause)).map(p => p.data);
+  return (await renderPages(data, clause, { trim: true })).map(p => p.data);
 }
 /** نسخة PDF من الفاتورة الكاملة باسم العميل: في مجلد النسخ إن أمكن، وإلا تنزيل مباشر. */
 async function savePdfCopy(data, clause, folder) {
@@ -4147,9 +4200,12 @@ async function renderInvoice(v, params) {
   const data = current, holder = el('div'), err = el('div', { className: 'err no-print' });
   const render = () => holder.replaceChildren(sheet(data, cl, { ...layout, mode }));
   render();
-  const segs = [['letterhead', 'عرض الفاتورة'], ['full', 'فاتورة كاملة']].map(([m, tx]) => { const b = el('button', { className: 'seg' + (m === mode ? ' on' : ''), type: 'button', textContent: tx }); b.onclick = () => { mode = m; segs.forEach(s => s.classList.toggle('on', s === b)); render(); }; return b; });
+  // مفتاح صغير ملاصق للمعاينة: «عرض الفاتورة» (الجدول فقط) / «فاتورة كاملة»
+  const segs = [['letterhead', 'عرض الفاتورة'], ['full', 'فاتورة كاملة']].map(([m, tx]) => { const b = el('button', { className: 'seg seg-sm' + (m === mode ? ' on' : ''), type: 'button', textContent: tx }); b.setAttribute('aria-pressed', String(m === mode)); b.onclick = () => { mode = m; segs.forEach(s => { s.classList.toggle('on', s === b); s.setAttribute('aria-pressed', String(s === b)); }); render(); }; return b; });
+  const viewToggle = el('div', { className: 'view-toggle no-print', role: 'group' }, ...segs);
+  viewToggle.setAttribute('aria-label', 'طريقة عرض الفاتورة');
   // الطباعة تحفظ لقطة من الفاتورة الحالية (تُستعمل في «طباعة بالقوالب») ثم تطبع ما هو معروض
-  const printBtn = el('button', { className: 'btn', type: 'button', textContent: 'طباعة', onclick: async () => {
+  const printBtn = el('button', { className: 'btn prime', type: 'button', textContent: 'طباعة', onclick: async () => {
     err.textContent = '';
     const folder = autoPdf ? await getBackupFolder(true) : null;
     try {
@@ -4167,7 +4223,7 @@ async function renderInvoice(v, params) {
   const waStatus = el('div', { className: 'wa-status no-print' });
   waStatus.setAttribute('role', 'status');
   const mkWa = (label, title) => { const t = el('span', { textContent: label }); const b = el('button', { className: 'btn wa', type: 'button', title }, el('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: 18, height: 18 }), t); return { b, t }; };
-  const waImg = mkWa('مشاركة', 'إرسال الفاتورة الكاملة كصورة على واتساب');
+  const waImg = mkWa('مشاركة', 'إرسال الفاتورة الكاملة كصورة على واتساب'); waImg.b.classList.add('prime');
   const waRefresh = (busy) => {
     waImg.b.disabled = busy || waPreparing;
     waImg.t.textContent = busy ? 'جارٍ الفتح…' : waPreparing ? 'جارٍ تجهيز الصورة…' : 'مشاركة';
@@ -4192,13 +4248,28 @@ async function renderInvoice(v, params) {
   const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} — ${formatEGP(p.amountPiastres)} — ${p.method}` }),
     el('a', { className: 'btn light', href: `#/print?id=${id}&doc=receipt&pay=${p.id}`, textContent: 'إيصال' }),
     el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = await promptDialog({ title: 'إلغاء دفعة بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الدفعة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الدفعة', danger: true }); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
+  // الأزرار الثلاثة الأهم ظاهرة وكبيرة، والباقي داخل «المزيد»
+  const collectBtn = el('button', { className: 'btn prime', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) });
+  const menuItem = (href, text) => { const a = el('a', { className: 'menu-item', href, textContent: text }); a.setAttribute('role', 'menuitem'); return a; };
+  const menu = el('div', { className: 'more-menu', hidden: true }, menuItem(`#/print?id=${id}`, 'طباعة بالقوالب'), menuItem(`#/invoice/edit?id=${id}`, 'تعديل الفاتورة'));
+  menu.setAttribute('role', 'menu');
+  const moreBtn = el('button', { className: 'btn light more-btn', type: 'button', textContent: 'المزيد ▾' });
+  moreBtn.setAttribute('aria-haspopup', 'menu'); moreBtn.setAttribute('aria-expanded', 'false');
+  const more = el('div', { className: 'more' }, moreBtn, menu);
+  const setMenu = open => { menu.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open)); };
+  moreBtn.onclick = e => { e.stopPropagation(); setMenu(menu.hidden); };
+  menu.onclick = () => setMenu(false);
+  const outside = e => { if (!more.isConnected) { document.removeEventListener('click', outside); document.removeEventListener('keydown', esc); } else if (!more.contains(e.target)) setMenu(false); };
+  const esc = e => { if (e.key === 'Escape') setMenu(false); };
+  document.addEventListener('click', outside); document.addEventListener('keydown', esc);
   v.append(
-    el('div', { className: 'card no-print inv-bar' }, el('div', { className: 'inv-info' }, el('a', { href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '—' }), el('span', { className: 'pal-sub', textContent: formatDate(inv.invoiceDate) }),
-      el('span', { className: 'chip ' + (t.remaining > 0 ? 'due' : 'ok'), textContent: t.remaining > 0 ? `المتبقي ${formatEGP(t.remaining)}` : 'مسددة بالكامل' })),
-      el('div', { className: 'actions' }, ...segs, printBtn, waImg.b, el('button', { className: 'btn', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) }), el('a', { className: 'btn light', href: `#/print?id=${id}`, textContent: 'طباعة بالقوالب' }), el('a', { className: 'btn light', href: `#/invoice/edit?id=${id}`, textContent: 'تعديل الفاتورة' }))),
+    el('div', { className: 'card no-print inv-top' },
+      el('div', { className: 'inv-line' }, el('a', { className: 'inv-cust', href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '—' }), el('span', { className: 'inv-date', textContent: formatDate(inv.invoiceDate) }),
+        el('span', { className: 'chip ' + (t.remaining > 0 ? 'due' : 'ok'), textContent: t.remaining > 0 ? `المتبقي ${formatEGP(t.remaining)}` : 'مسددة بالكامل' })),
+      el('div', { className: 'inv-actions' }, waImg.b, collectBtn, printBtn, more)),
     err, waStatus,
     el('details', { className: 'card no-print' }, el('summary', { textContent: `الدفعات (${active.length})` }), active.length ? payList : el('div', { className: 'empty', textContent: 'لا توجد دفعات.' })),
-    holder);
+    viewToggle, holder);
   if (params?.get('print') === '1') { history.replaceState(null, '', `#/invoice?id=${id}`); setTimeout(() => printBtn.click(), 250); }
 }
 
@@ -6774,6 +6845,7 @@ const {itemsSum, merchantAccount, merchantInvoiceKey, merchantInvoiceTotals, mer
 const {toLatinDigits} = __m["core/validators"];
 const {lab} = __m["ui/controls"];
 const {toast, toastUndo} = __m["ui/ui"];
+const {focusIn, mountFab} = __m["ui/fab"];
 const {navigate} = __m["shell/router"];
 const {createItemBuilder} = __m["features/invoices/editor/itemBuilder"];
 const {itemsTable} = __m["features/invoices/editor/itemsTable"];
@@ -7044,12 +7116,17 @@ async function renderMerchants(view, params) {
   const merchant = merchants.find((m) => m.id === params.get('m'));
   if (!merchant) {
     const draft = pendingMerchant(params, merchants);
-    return view.append(...(draft ? await newInvoice(draft, true) : merchantsList({ merchants, invoices })));
+    if (draft) return view.append(...(await newInvoice(draft, true)));
+    view.append(...merchantsList({ merchants, invoices }));
+    mountFab(view).set('تاجر جديد', () => focusIn(view, 'input[list="merchant-names"]'));
+    return undefined;
   }
   const inv = invoices.find((i) => i.id === params.get('i') && i.merchantId === merchant.id);
   if (inv) return view.append(...(await invoiceView(merchant, inv)));
   if (params.get('new') === '1') return view.append(...(await newInvoice(merchant)));
-  return view.append(...merchantFile(merchant, invoices, merchants));
+  view.append(...merchantFile(merchant, invoices, merchants));
+  mountFab(view).set('فاتورة جديدة', () => { location.hash = `#/merchants?m=${merchant.id}&new=1`; });
+  return undefined;
 }
 
 return {renderMerchants};
@@ -8006,7 +8083,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = 'e206cef90ada';
+const BUILD_ID = '7d8b3505f2b1';
 
 return {BUILD_ID};
 })();
