@@ -2528,7 +2528,18 @@ function buildWatermark(wm, area) {
   return el('div', { className: 'wm', style: box }, img);
 }
 
-return {buildHead, buildFoot, buildWatermark};
+/** يضبط حجم اسم المعرض في الترويسة ليبقى في سطر واحد مهما كان طول الاسم أو نوع الخط المتاح على الجهاز.
+ *  يُستدعى بعد إدراج الورقة في الصفحة (القياس يحتاج تخطيطاً فعلياً). هامش أمان 8% لاختلاف الخطوط عند التحويل إلى صورة/PDF. */
+function fitHeadTitle(root) {
+  root.querySelectorAll('.sh-head h2').forEach(h => {
+    const box = h.parentElement; h.style.whiteSpace = 'nowrap';
+    const avail = box.clientWidth * 0.92; if (!avail) return;
+    let size = parseFloat(getComputedStyle(h).fontSize);
+    for (let i = 0; i < 40 && h.scrollWidth > avail && size > 10; i++) { size -= 0.5; h.style.fontSize = size + 'px'; }
+  });
+}
+
+return {buildHead, buildFoot, buildWatermark, fitHeadTitle};
 })();
 __m["features/invoices/sheet"] = (() => {
 const {el} = __m["core/dom"];
@@ -3949,6 +3960,7 @@ return {LOGO_DATA};
 __m["features/archive/archive"] = (() => {
 const {el} = __m["core/dom"];
 const {sheet, getLayout} = __m["features/invoices/sheet"];
+const {fitHeadTitle} = __m["features/invoices/sheetFrame"];
 const {pdfFromJpegs} = __m["infrastructure/pdf"];
 const {loadHandle, writeFileTo, safeName, customerFolderName} = __m["infrastructure/backup"];
 const {LOGO_DATA} = __m["infrastructure/assets/logoData"];
@@ -3973,6 +3985,7 @@ async function renderPages(data, clause) {
   const host = el('div', { style: `position:fixed;left:-12000px;top:0;width:${W}px;background:#fff` }, node); document.body.append(host);
   try {
     await new Promise(r => setTimeout(r, 60));
+    fitHeadTitle(node); // اسم المعرض في سطر واحد دائماً داخل الصورة/PDF
     const nat = node.offsetHeight, pages = k < 1 ? 1 : Math.max(1, Math.ceil(nat / PH)), H = k < 1 ? Math.max(nat, PH) : pages * PH; node.style.minHeight = H + 'px';
     const clone = node.cloneNode(true); inlineStyles(node, clone);
     clone.querySelectorAll('img.logo').forEach(i => { if (LOGO_DATA) i.setAttribute('src', LOGO_DATA); else i.remove(); });
@@ -4150,19 +4163,16 @@ async function renderInvoice(v, params) {
   const waStatus = el('div', { className: 'wa-status no-print' });
   waStatus.setAttribute('role', 'status');
   const mkWa = (label, title) => { const t = el('span', { textContent: label }); const b = el('button', { className: 'btn wa', type: 'button', title }, el('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: 18, height: 18 }), t); return { b, t }; };
-  const waPdf = mkWa('مشاركة واتساب (PDF)', 'إرسال الفاتورة الكاملة كملف PDF على واتساب');
-  const waImg = mkWa('مشاركة كصورة', 'إرسال الفاتورة الكاملة كصورة على واتساب');
-  const waBtn = waPdf.b;
+  const waImg = mkWa('مشاركة واتساب', 'إرسال الفاتورة الكاملة كصورة على واتساب');
   const waRefresh = (busy) => {
-    for (const w of [waPdf, waImg]) w.b.disabled = busy || waPreparing;
-    waPdf.t.textContent = busy ? 'جارٍ الفتح…' : waPreparing ? 'جارٍ تجهيز الفاتورة…' : 'مشاركة واتساب (PDF)';
-    waImg.t.textContent = waPreparing ? 'جارٍ التجهيز…' : 'مشاركة كصورة';
+    waImg.b.disabled = busy || waPreparing;
+    waImg.t.textContent = busy ? 'جارٍ الفتح…' : waPreparing ? 'جارٍ تجهيز الصورة…' : 'مشاركة واتساب';
   };
   waRefresh(false);
   setTimeout(() => {
     prepareInvoicePdf(current, cl).then(p => { waReady = p; })
       .catch(e => { err.textContent = `تعذّر تجهيز ملف الفاتورة: ${e.message}`; })
-      .finally(() => { waPreparing = false; waRefresh(false); if (!waReady) { waPdf.b.disabled = waImg.b.disabled = true; } });
+      .finally(() => { waPreparing = false; waRefresh(false); if (!waReady) waImg.b.disabled = true; });
   }, 400);
   const onShare = (kind) => async () => {
     err.textContent = ''; waStatus.replaceChildren();
@@ -4174,14 +4184,14 @@ async function renderInvoice(v, params) {
       if (r.how === 'error') err.textContent = `تعذّرت المشاركة (${r.error?.name || 'خطأ'}): ${r.error?.message || ''}`;
     } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waRefresh(false); }
   };
-  waPdf.b.onclick = onShare('pdf'); waImg.b.onclick = onShare('image');
+  waImg.b.onclick = onShare('image');
   const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} — ${formatEGP(p.amountPiastres)} — ${p.method}` }),
     el('a', { className: 'btn light', href: `#/print?id=${id}&doc=receipt&pay=${p.id}`, textContent: 'إيصال' }),
     el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = await promptDialog({ title: 'إلغاء دفعة بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الدفعة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الدفعة', danger: true }); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
   v.append(
     el('div', { className: 'card no-print inv-bar' }, el('div', { className: 'inv-info' }, el('a', { href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '—' }), el('span', { className: 'pal-sub', textContent: formatDate(inv.invoiceDate) }),
       el('span', { className: 'chip ' + (t.remaining > 0 ? 'due' : 'ok'), textContent: t.remaining > 0 ? `المتبقي ${formatEGP(t.remaining)}` : 'مسددة بالكامل' })),
-      el('div', { className: 'actions' }, ...segs, printBtn, waPdf.b, waImg.b, el('button', { className: 'btn', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) }), el('a', { className: 'btn light', href: `#/print?id=${id}`, textContent: 'طباعة بالقوالب' }), el('a', { className: 'btn light', href: `#/invoice/edit?id=${id}`, textContent: 'تعديل الفاتورة' }))),
+      el('div', { className: 'actions' }, ...segs, printBtn, waImg.b, el('button', { className: 'btn', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) }), el('a', { className: 'btn light', href: `#/print?id=${id}`, textContent: 'طباعة بالقوالب' }), el('a', { className: 'btn light', href: `#/invoice/edit?id=${id}`, textContent: 'تعديل الفاتورة' }))),
     err, waStatus,
     el('details', { className: 'card no-print' }, el('summary', { textContent: `الدفعات (${active.length})` }), active.length ? payList : el('div', { className: 'empty', textContent: 'لا توجد دفعات.' })),
     holder);
@@ -7992,7 +8002,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = 'e43117585228';
+const BUILD_ID = '9a41c8ad0c58';
 
 return {BUILD_ID};
 })();

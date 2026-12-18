@@ -1,5 +1,6 @@
 import { el } from '../../core/dom.js';
 import { sheet, getLayout } from '../invoices/sheet.js';
+import { fitHeadTitle } from '../invoices/sheetFrame.js';
 import { pdfFromJpegs } from '../../infrastructure/pdf.js';
 import { loadHandle, writeFileTo, safeName, customerFolderName } from '../../infrastructure/backup.js';
 import { LOGO_DATA } from '../../infrastructure/assets/logoData.js';
@@ -24,6 +25,7 @@ async function renderPages(data, clause) {
   const host = el('div', { style: `position:fixed;left:-12000px;top:0;width:${W}px;background:#fff` }, node); document.body.append(host);
   try {
     await new Promise(r => setTimeout(r, 60));
+    fitHeadTitle(node); // اسم المعرض في سطر واحد دائماً داخل الصورة/PDF
     const nat = node.offsetHeight, pages = k < 1 ? 1 : Math.max(1, Math.ceil(nat / PH)), H = k < 1 ? Math.max(nat, PH) : pages * PH; node.style.minHeight = H + 'px';
     const clone = node.cloneNode(true); inlineStyles(node, clone);
     clone.querySelectorAll('img.logo').forEach(i => { if (LOGO_DATA) i.setAttribute('src', LOGO_DATA); else i.remove(); });

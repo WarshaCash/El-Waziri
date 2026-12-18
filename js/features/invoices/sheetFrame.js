@@ -43,3 +43,14 @@ export function buildWatermark(wm, area) {
   const box = `top:${area.top}mm;bottom:${area.bottom}mm;left:${area.left}mm;right:${area.right}mm`;
   return el('div', { className: 'wm', style: box }, img);
 }
+
+/** يضبط حجم اسم المعرض في الترويسة ليبقى في سطر واحد مهما كان طول الاسم أو نوع الخط المتاح على الجهاز.
+ *  يُستدعى بعد إدراج الورقة في الصفحة (القياس يحتاج تخطيطاً فعلياً). هامش أمان 8% لاختلاف الخطوط عند التحويل إلى صورة/PDF. */
+export function fitHeadTitle(root) {
+  root.querySelectorAll('.sh-head h2').forEach(h => {
+    const box = h.parentElement; h.style.whiteSpace = 'nowrap';
+    const avail = box.clientWidth * 0.92; if (!avail) return;
+    let size = parseFloat(getComputedStyle(h).fontSize);
+    for (let i = 0; i < 40 && h.scrollWidth > avail && size > 10; i++) { size -= 0.5; h.style.fontSize = size + 'px'; }
+  });
+}
