@@ -1277,7 +1277,7 @@ async function openDeleteInvoice(inv, customerName, t, onDone) {
 return {openDeleteInvoice};
 })();
 __m["ui/fold"] = (() => {
-// طي/فرد البطاقات: العنوان زر يطوي المحتوى، ويُعرض ملخص قصير بجانب العنوان وهي مطويّة. الحالة تُحفظ على هذا الجهاز لكل بطاقة.
+// طي/فرد البطاقات: العنوان زر يطوي المحتوى، ويُعرض ملخص قصير بجانب العنوان وهي مطويّة. على الهاتف تبدأ مطويّة، ويُحفظ اختيار المستخدم لجلسة الاستخدام فقط.
 const {el} = __m["core/dom"];
 const {icon} = __m["ui/ui"];
 
@@ -1294,8 +1294,9 @@ function foldHead(title) {
 
 /** يربط العنوان بالبطاقة ويستعيد الحالة المحفوظة. يعيد { setSummary(text) }. */
 function bindFold(card, head, key) {
-  let folded = false;
-  try { folded = localStorage.getItem(PREFIX + key) === '1'; } catch { /* التخزين غير متاح: تبدأ مفرودة */ }
+  // الهاتف: تبدأ مطويّة عند فتح التطبيق. الحاسوب: مفرودة. ما يختاره المستخدم يبقى طوال الجلسة فقط.
+  let folded = typeof matchMedia === 'function' && matchMedia('(max-width:800px)').matches;
+  try { const saved = sessionStorage.getItem(PREFIX + key); if (saved !== null) folded = saved === '1'; } catch { /* التخزين غير متاح: الوضع الافتراضي */ }
   card.classList.add('fold');
   const paint = () => {
     card.classList.toggle('folded', folded);
@@ -1304,7 +1305,7 @@ function bindFold(card, head, key) {
   };
   const toggle = () => {
     folded = !folded;
-    try { localStorage.setItem(PREFIX + key, folded ? '1' : '0'); } catch { /* لا يهم */ }
+    try { sessionStorage.setItem(PREFIX + key, folded ? '1' : '0'); } catch { /* لا يهم */ }
     paint();
   };
   head.onclick = toggle;
@@ -2632,10 +2633,13 @@ function fitSheetText(root) {
     box.querySelectorAll('.sh-sub span').forEach(n => { n.style.whiteSpace = 'nowrap'; shrinkToFit(n, width * 0.7); });
   });
   root.querySelectorAll('.sh-cust').forEach(strip => {
-    const cells = [...strip.querySelectorAll('.cf')], over = () => strip.scrollWidth > strip.clientWidth + 1;
+    const cells = [...strip.querySelectorAll('.cf')], cs = getComputedStyle(strip), gap = parseFloat(cs.columnGap) || 0;
+    const room = () => (strip.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)) * 0.88; // هامش أمان 12% لاختلاف الخط عند التحويل إلى صورة
+    const need = () => cells.reduce((sum, c) => sum + c.offsetWidth, 0) + gap * Math.max(0, cells.length - 1);
+    const over = () => strip.scrollWidth > strip.clientWidth + 1 || need() > room();
     let size = parseFloat(getComputedStyle(cells[0] || strip).fontSize);
     for (let i = 0; i < 20 && over() && size > 11; i++) { size -= 0.5; cells.forEach(c => { c.style.fontSize = size + 'px'; }); }
-    if (over() && cells[0]) cells[0].style.flex = '1 1 0'; // اسم طويل جداً: يُقصّ بنقاط بدل أن يخرج من الشريط
+    if ((strip.scrollWidth > strip.clientWidth + 1 || need() > room() * 1.1) && cells[0]) cells[0].style.flex = '1 1 0'; // اسم طويل جداً: يُقصّ بنقاط بدل أن يخرج من الشريط
   });
 }
 
@@ -3629,8 +3633,8 @@ const renderNew = (exceptional) => async (view, params) => {
   });
 
   const buttons = [];
-  /** الحفظ ثم (اختيارياً) الطباعة: تُطبع الفاتورة المحفوظة فعلاً من صفحتها. */
-  async function save(thenPrint) {
+  /** يحفظ الفاتورة ثم يفتح صفحتها. */
+  async function save() {
     errorBox.textContent = '';
     buttons.forEach((b) => { b.disabled = true; });
     try {
@@ -3641,17 +3645,13 @@ const renderNew = (exceptional) => async (view, params) => {
         ? await updateInvoice(editId, head, items, newCustomer)
         : await saveInvoice(head, items, newCustomer, depositInfo);
       if (newCustomer && !editId) toast(`تمت إضافة العميل «${newCustomer.name}» إلى شاشة العملاء`);
-      location.hash = `#/invoice?id=${record.id}${thenPrint ? '&print=1' : ''}`;
+      location.hash = `#/invoice?id=${record.id}`;
     } catch (error) {
       errorBox.textContent = error.message;
       buttons.forEach((b) => { b.disabled = false; });
     }
   }
-  const saveButton = (text, thenPrint) =>
-    el('button', { className: 'btn', type: 'button', textContent: text, onclick: () => save(thenPrint) });
-  buttons.push(
-    saveButton(editId ? 'حفظ التعديلات' : 'حفظ الفاتورة', false),
-    saveButton(editId ? 'حفظ التعديلات وطباعة' : 'حفظ وطباعة', true));
+  buttons.push(el('button', { className: 'btn', type: 'button', textContent: editId ? 'حفظ التعديلات' : 'حفظ الفاتورة', onclick: () => save() }));
 
   total.oninput = () => { manualTotal = total.value.trim() !== ''; redraw(); };
   date.onchange = redraw;
@@ -4317,7 +4317,6 @@ async function renderInvoice(v, params) {
     err, waStatus,
     el('details', { className: 'card no-print' }, el('summary', { textContent: `الدفعات (${active.length})` }), active.length ? payList : el('div', { className: 'empty', textContent: 'لا توجد دفعات.' })),
     viewToggle, holder);
-  if (params?.get('print') === '1') { history.replaceState(null, '', `#/invoice?id=${id}`); setTimeout(() => printBtn.click(), 250); }
 }
 
 return {renderInvoice};
@@ -7460,7 +7459,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = 'f0c508ca79ca';
+const BUILD_ID = '0a2c828ec127';
 
 return {BUILD_ID};
 })();

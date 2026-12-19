@@ -60,9 +60,12 @@ export function fitSheetText(root) {
     box.querySelectorAll('.sh-sub span').forEach(n => { n.style.whiteSpace = 'nowrap'; shrinkToFit(n, width * 0.7); });
   });
   root.querySelectorAll('.sh-cust').forEach(strip => {
-    const cells = [...strip.querySelectorAll('.cf')], over = () => strip.scrollWidth > strip.clientWidth + 1;
+    const cells = [...strip.querySelectorAll('.cf')], cs = getComputedStyle(strip), gap = parseFloat(cs.columnGap) || 0;
+    const room = () => (strip.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)) * 0.88; // هامش أمان 12% لاختلاف الخط عند التحويل إلى صورة
+    const need = () => cells.reduce((sum, c) => sum + c.offsetWidth, 0) + gap * Math.max(0, cells.length - 1);
+    const over = () => strip.scrollWidth > strip.clientWidth + 1 || need() > room();
     let size = parseFloat(getComputedStyle(cells[0] || strip).fontSize);
     for (let i = 0; i < 20 && over() && size > 11; i++) { size -= 0.5; cells.forEach(c => { c.style.fontSize = size + 'px'; }); }
-    if (over() && cells[0]) cells[0].style.flex = '1 1 0'; // اسم طويل جداً: يُقصّ بنقاط بدل أن يخرج من الشريط
+    if ((strip.scrollWidth > strip.clientWidth + 1 || need() > room() * 1.1) && cells[0]) cells[0].style.flex = '1 1 0'; // اسم طويل جداً: يُقصّ بنقاط بدل أن يخرج من الشريط
   });
 }

@@ -71,8 +71,8 @@ export const renderNew = (exceptional) => async (view, params) => {
   });
 
   const buttons = [];
-  /** الحفظ ثم (اختيارياً) الطباعة: تُطبع الفاتورة المحفوظة فعلاً من صفحتها. */
-  async function save(thenPrint) {
+  /** يحفظ الفاتورة ثم يفتح صفحتها. */
+  async function save() {
     errorBox.textContent = '';
     buttons.forEach((b) => { b.disabled = true; });
     try {
@@ -83,17 +83,13 @@ export const renderNew = (exceptional) => async (view, params) => {
         ? await updateInvoice(editId, head, items, newCustomer)
         : await saveInvoice(head, items, newCustomer, depositInfo);
       if (newCustomer && !editId) toast(`تمت إضافة العميل «${newCustomer.name}» إلى شاشة العملاء`);
-      location.hash = `#/invoice?id=${record.id}${thenPrint ? '&print=1' : ''}`;
+      location.hash = `#/invoice?id=${record.id}`;
     } catch (error) {
       errorBox.textContent = error.message;
       buttons.forEach((b) => { b.disabled = false; });
     }
   }
-  const saveButton = (text, thenPrint) =>
-    el('button', { className: 'btn', type: 'button', textContent: text, onclick: () => save(thenPrint) });
-  buttons.push(
-    saveButton(editId ? 'حفظ التعديلات' : 'حفظ الفاتورة', false),
-    saveButton(editId ? 'حفظ التعديلات وطباعة' : 'حفظ وطباعة', true));
+  buttons.push(el('button', { className: 'btn', type: 'button', textContent: editId ? 'حفظ التعديلات' : 'حفظ الفاتورة', onclick: () => save() }));
 
   total.oninput = () => { manualTotal = total.value.trim() !== ''; redraw(); };
   date.onchange = redraw;

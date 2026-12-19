@@ -1,4 +1,4 @@
-// طي/فرد البطاقات: العنوان زر يطوي المحتوى، ويُعرض ملخص قصير بجانب العنوان وهي مطويّة. الحالة تُحفظ على هذا الجهاز لكل بطاقة.
+// طي/فرد البطاقات: العنوان زر يطوي المحتوى، ويُعرض ملخص قصير بجانب العنوان وهي مطويّة. على الهاتف تبدأ مطويّة، ويُحفظ اختيار المستخدم لجلسة الاستخدام فقط.
 import { el } from '../core/dom.js';
 import { icon } from './ui.js';
 
@@ -15,8 +15,9 @@ export function foldHead(title) {
 
 /** يربط العنوان بالبطاقة ويستعيد الحالة المحفوظة. يعيد { setSummary(text) }. */
 export function bindFold(card, head, key) {
-  let folded = false;
-  try { folded = localStorage.getItem(PREFIX + key) === '1'; } catch { /* التخزين غير متاح: تبدأ مفرودة */ }
+  // الهاتف: تبدأ مطويّة عند فتح التطبيق. الحاسوب: مفرودة. ما يختاره المستخدم يبقى طوال الجلسة فقط.
+  let folded = typeof matchMedia === 'function' && matchMedia('(max-width:800px)').matches;
+  try { const saved = sessionStorage.getItem(PREFIX + key); if (saved !== null) folded = saved === '1'; } catch { /* التخزين غير متاح: الوضع الافتراضي */ }
   card.classList.add('fold');
   const paint = () => {
     card.classList.toggle('folded', folded);
@@ -25,7 +26,7 @@ export function bindFold(card, head, key) {
   };
   const toggle = () => {
     folded = !folded;
-    try { localStorage.setItem(PREFIX + key, folded ? '1' : '0'); } catch { /* لا يهم */ }
+    try { sessionStorage.setItem(PREFIX + key, folded ? '1' : '0'); } catch { /* لا يهم */ }
     paint();
   };
   head.onclick = toggle;

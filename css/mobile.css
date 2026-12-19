@@ -189,8 +189,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  table.rt tr{padding:3px 10px;margin-bottom:6px}
  table.rt td{padding:4px 0}
  .inv-top{padding:10px 11px}.inv-line{margin-bottom:8px}
- .inv-actions{gap:6px}
- .inv-actions .btn.prime{font-size:.95rem;padding:6px 6px}
+ .inv-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .inv-actions .btn,.inv-actions .btn.prime{min-width:0;min-height:46px;font-size:.95rem;padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-flex;align-items:center;justify-content:center}
  .more-btn{padding:6px 10px;font-size:.88rem}
 }
 
