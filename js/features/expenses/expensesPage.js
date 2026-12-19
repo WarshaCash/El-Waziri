@@ -72,7 +72,7 @@ function entryForm(categories, error) {
   const category = el('input', { placeholder: 'بند المصروف (خامات، بنزين...)', required: true });
   category.setAttribute('list', 'expense-categories');
   const choices = WORKSHOPS.map((w) => el('option', { value: w.id, textContent: w.name }));
-  const workshop = el('select', { required: true }, el('option', { value: '', textContent: '— اختر الورشة —' }), ...choices);
+  const workshop = el('select', { required: true }, el('option', { value: '', textContent: '- اختر الورشة -' }), ...choices);
   const amount = el('input', { placeholder: 'المبلغ بالجنيه', inputMode: 'decimal', required: true });
   const notes = el('input', { placeholder: 'ملاحظات (اختياري)' });
   const form = el('form', { className: 'row', onsubmit: async (event) => {
@@ -114,7 +114,7 @@ function monthFile({ ym, rows, business, error }) {
   const body = rows.length
     ? table(['م', 'التاريخ', 'البند', 'خاص بـ', 'ملاحظات', 'المبلغ', ''],
       rows.map((e, i) => [
-        i + 1, formatDate(e.date), e.category, chip(e.workshop), e.notes || '—', formatEGP(e.amountPiastres), actions(e),
+        i + 1, formatDate(e.date), e.category, chip(e.workshop), e.notes || '-', formatEGP(e.amountPiastres), actions(e),
       ]))
     : el('div', { className: 'empty', textContent: 'لا توجد مصروفات في هذا الشهر.' });
   return el('div', { className: 'card' }, el('h3', { textContent: `ملف مصروفات شهر ${monthLabel(ym)}` }),

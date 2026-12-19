@@ -34,7 +34,7 @@ export async function renderAccounts(v) {
 export async function renderStatement(v, params) {
   const c = await get('customers', params.get('id')); if (!c) throw new Error('العميل غير موجود');
   const d = await load(), { inv, pay } = forCustomer(d, c), st = customerStatement(c, inv, d.by, pay);
-  v.append(el('div', { className: 'card' }, el('h3', { textContent: `كشف حساب: ${c.name}` }), tbl(['التاريخ', 'الحركة', 'المرجع', 'مدين', 'دائن', 'الرصيد بعد الحركة'], st.map(r => [r.date.slice(0, 10), r.type, r.ref ? String(r.ref).slice(0, 8) : '—', r.debit ? formatEGP(r.debit) : '—', r.credit ? formatEGP(r.credit) : '—', formatEGP(r.balance)]), 'لا توجد حركات.'),
+  v.append(el('div', { className: 'card' }, el('h3', { textContent: `كشف حساب: ${c.name}` }), tbl(['التاريخ', 'الحركة', 'المرجع', 'مدين', 'دائن', 'الرصيد بعد الحركة'], st.map(r => [r.date.slice(0, 10), r.type, r.ref ? String(r.ref).slice(0, 8) : '-', r.debit ? formatEGP(r.debit) : '-', r.credit ? formatEGP(r.credit) : '-', formatEGP(r.balance)]), 'لا توجد حركات.'),
     el('button', { className: 'btn no-print', textContent: 'طباعة', onclick: () => print() })));
 }
 
@@ -64,13 +64,13 @@ export async function renderReports(v) {
   const inR = x => (!from.value || x >= from.value) && (!to.value || x <= to.value), okC = id => !cust.value || id === cust.value, S = a => a.reduce((s, x) => s + x, 0);
   const run = () => {
     const k = kind.value; let body;
-    if (k === 'sales') { const r = d.i.filter(i => i.status === 'active' && inR(i.invoiceDate) && okC(i.customerId)).map(i => ({ ...i, net: invoiceTotals(d.by[i.id] || [], [], i).net })); body = [tbl(['التاريخ', 'العميل', 'قيمة التعاقد'], r.map(i => [i.invoiceDate, name[i.customerId] || '—', formatEGP(i.net)])), el('p', { textContent: `الإجمالي: ${formatEGP(S(r.map(i => i.net)))}` })]; }
+    if (k === 'sales') { const r = d.i.filter(i => i.status === 'active' && inR(i.invoiceDate) && okC(i.customerId)).map(i => ({ ...i, net: invoiceTotals(d.by[i.id] || [], [], i).net })); body = [tbl(['التاريخ', 'العميل', 'قيمة التعاقد'], r.map(i => [i.invoiceDate, name[i.customerId] || '-', formatEGP(i.net)])), el('p', { textContent: `الإجمالي: ${formatEGP(S(r.map(i => i.net)))}` })]; }
     if (k === 'coll') { const r = d.p.filter(p => p.status === 'active' && inR(p.paidAt) && okC(p.customerId)), m = {}; r.forEach(p => m[p.method] = (m[p.method] || 0) + p.amountPiastres);
-      body = [tbl(['التاريخ', 'العميل', 'المبلغ', 'الطريقة', 'سند القبض'], r.map(p => [p.paidAt, name[p.customerId] || '—', formatEGP(p.amountPiastres), p.method, p.receiptNo || '—'])), el('p', { textContent: `الإجمالي: ${formatEGP(S(r.map(p => p.amountPiastres)))} — ` + Object.entries(m).map(([a, b]) => `${a}: ${formatEGP(b)}`).join('، ') })]; }
+      body = [tbl(['التاريخ', 'العميل', 'المبلغ', 'الطريقة', 'سند القبض'], r.map(p => [p.paidAt, name[p.customerId] || '-', formatEGP(p.amountPiastres), p.method, p.receiptNo || '-'])), el('p', { textContent: `الإجمالي: ${formatEGP(S(r.map(p => p.amountPiastres)))} - ` + Object.entries(m).map(([a, b]) => `${a}: ${formatEGP(b)}`).join('، ') })]; }
     if (k === 'bal') { const r = d.c.filter(c => okC(c.id)).map(c => { const { inv, pay } = forCustomer(d, c); return [c, customerBalance(c, inv, d.by, pay)]; }).filter(([, b]) => b !== 0);
       body = [tbl(['العميل', 'الرصيد', 'الحالة'], r.map(([c, b]) => [c.name, formatEGP(Math.abs(b)), b > 0 ? 'مستحق على العميل' : 'رصيد دائن للعميل']), 'لا توجد أرصدة.')]; }
     if (k === 'exp') { const r = [...exps.map(x => ['مصروف', x]), ...incs.map(x => ['إيراد', x])].filter(([, x]) => x.status === 'active' && inR(x.date)).sort((a, b) => a[1].date.localeCompare(b[1].date));
-      body = [tbl(['التاريخ', 'النوع', 'البند', 'خاص بـ', 'المبلغ'], r.map(([t, x]) => [x.date, t, x.category, t === 'مصروف' ? workshopName(x.workshop) : '—', formatEGP(x.amountPiastres)])), el('p', { textContent: `المصروفات: ${formatEGP(S(r.filter(([t]) => t === 'مصروف').map(([, x]) => x.amountPiastres)))} — الإيرادات الأخرى: ${formatEGP(S(r.filter(([t]) => t === 'إيراد').map(([, x]) => x.amountPiastres)))}` })]; }
+      body = [tbl(['التاريخ', 'النوع', 'البند', 'خاص بـ', 'المبلغ'], r.map(([t, x]) => [x.date, t, x.category, t === 'مصروف' ? workshopName(x.workshop) : '-', formatEGP(x.amountPiastres)])), el('p', { textContent: `المصروفات: ${formatEGP(S(r.filter(([t]) => t === 'مصروف').map(([, x]) => x.amountPiastres)))} - الإيرادات الأخرى: ${formatEGP(S(r.filter(([t]) => t === 'إيراد').map(([, x]) => x.amountPiastres)))}` })]; }
     if (k === 'cash') { const r = txs.filter(t => inR(t.date)).sort((a, b) => a.date.localeCompare(b.date)); body = [tbl(['التاريخ', 'النوع', 'البيان', 'المبلغ'], r.map(t => [t.date, t.type, t.label || '', (cashSign(t) < 0 ? '−' : '+') + formatEGP(t.amountPiastres)])), el('p', { textContent: `صافي الحركة في الفترة: ${formatEGP(S(r.map(t => cashSign(t) * t.amountPiastres)))}` })]; }
     out.replaceChildren(...body);
   };

@@ -17,8 +17,8 @@ export async function renderArchive(v) {
     const s = normText(q.value), list = rows.filter(r => !s || normText(r.c.name).includes(s) || (r.c.phone || '').includes(s));
     info.textContent = s ? `النتائج: ${list.length} من ${rows.length} عميل مؤرشف` : `عدد العملاء في الأرشيف: ${rows.length}`;
     holder.replaceChildren(list.length ? el('table', {}, el('thead', {}, el('tr', {}, ...['العميل', 'الهاتف', 'عدد الفواتير', 'إجمالي التعاقدات', 'المدفوع', 'آخر دفعة', 'الحساب', ''].map(x => el('th', { textContent: x })))),
-      el('tbody', {}, ...list.map(r => el('tr', {}, el('td', {}, el('a', { href: `#/customer?id=${r.c.id}`, textContent: r.c.name })), el('td', { textContent: r.c.phone || '—' }), el('td', { textContent: String(r.n) }), el('td', { textContent: formatEGP(r.net) }), el('td', { textContent: formatEGP(r.paid) }),
-        el('td', { textContent: r.last ? formatDate(r.last) : '—' }), el('td', {}, el('span', { className: 'chip ok', textContent: r.balance < 0 ? balText(r.balance) : 'مسدَّد بالكامل' })),
+      el('tbody', {}, ...list.map(r => el('tr', {}, el('td', {}, el('a', { href: `#/customer?id=${r.c.id}`, textContent: r.c.name })), el('td', { textContent: r.c.phone || '-' }), el('td', { textContent: String(r.n) }), el('td', { textContent: formatEGP(r.net) }), el('td', { textContent: formatEGP(r.paid) }),
+        el('td', { textContent: r.last ? formatDate(r.last) : '-' }), el('td', {}, el('span', { className: 'chip ok', textContent: r.balance < 0 ? balText(r.balance) : 'مسدَّد بالكامل' })),
         el('td', {}, el('div', { className: 'acts' }, el('a', { className: 'btn', href: `#/customer?id=${r.c.id}`, textContent: 'فتح الحساب' }), el('a', { className: 'btn light', href: `#/invoices/new?customer=${r.c.id}`, textContent: 'فاتورة جديدة' })))))))
       : el('div', { className: 'empty', textContent: rows.length ? 'لا توجد نتائج مطابقة للبحث.' : 'لا يوجد عملاء مسدَّدون بالكامل بعد.' }));
   };

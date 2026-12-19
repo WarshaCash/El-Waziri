@@ -27,7 +27,7 @@ function itemCols(e, ctx) {
 function makeUnits(e, ctx, env) {
   return ctx.items.map((i, idx) => {
     const hasLines = i.lines && i.lines.length;
-    const fallback = [{ text: i.description || '', size: i.sizeText || '—' }];
+    const fallback = [{ text: i.description || '', size: i.sizeText || '-' }];
     const base = hasLines ? i.lines.map(l => ({ text: l.text, size: l.size || '' })) : fallback;
     if (i.notes) base.push({ text: `ملاحظات: ${i.notes}`, size: '' });
     const lines = base.map(l => ({ text: l.text, size: env.sizeUnit === 'm' ? toMeters(l.size) : l.size }));
@@ -47,8 +47,8 @@ function firstRowText(c, u) {
     case 'no': return String(u.idx + 1);
     case 'cat': return i.category || '';
     case 'qty': return String(i.qty);
-    case 'price': return priced ? formatEGP(i.unitPricePiastres) : '—';
-    default: return priced ? formatEGP(lineTotal(i)) : '—';
+    case 'price': return priced ? formatEGP(i.unitPricePiastres) : '-';
+    default: return priced ? formatEGP(lineTotal(i)) : '-';
   }
 }
 
@@ -72,7 +72,7 @@ function fillerBody(cols, leftover, st) {
   return el('tbody', {}, el('tr', {}, ...cols.map(() => cell(css, ''))));
 }
 
-/** view: { scale, grow:[مم لكل صنف], leftover, grid } — بلا view يُبنى الجدول بحجمه الطبيعي. */
+/** view: { scale, grow:[مم لكل صنف], leftover, grid } - بلا view يُبنى الجدول بحجمه الطبيعي. */
 function itemsTable(e, ctx, env, units, view = {}) {
   const th = env.th, cols = itemCols(e, ctx), s = view.scale || 1, fs = e.style.fs * env.scale * s;
   const bd = col(th, '@goldLight'), gold = col(th, '@gold');

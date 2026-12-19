@@ -55,7 +55,7 @@ function commodeFields(body, scope) {
 /** الشماعة: خياران اختياريان يمكن تحديدهما أو إلغاؤهما، وتحديد الاثنين معاً جائز. */
 function hangerFields(body) {
   const types = multiChips(HANGER_TYPES);
-  body.append(grp('الشماعة (اختياري — يمكن تحديد الاثنين)', types.root));
+  body.append(grp('الشماعة (اختياري - يمكن تحديد الاثنين)', types.root));
   return () => ({ types: types.get() });
 }
 

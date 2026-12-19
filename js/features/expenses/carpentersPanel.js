@@ -67,7 +67,7 @@ function listRow(carpenter, expenses, date, run, root) {
   const who = el('button', { className: 'cp-who', type: 'button', onclick: open },
     el('b', { textContent: carpenter.name }),
     el('small', { className: 'cp-state ' + state.cls, textContent: state.text }),
-    el('small', { className: 'cp-last', textContent: last ? `آخر دفعة: ${money(last.amountPiastres)} — ${formatDate(last.date)}` : '' }));
+    el('small', { className: 'cp-last', textContent: last ? `آخر دفعة: ${money(last.amountPiastres)} - ${formatDate(last.date)}` : '' }));
   return el('form', { className: 'cp-line ' + state.cls, onsubmit: (e) => { e.preventDefault(); pay(); } },
     who, amount, el('button', { className: 'btn', textContent: 'تسديد' }), button('فتح الحساب', open, 'btn light sm'));
 }
@@ -200,7 +200,7 @@ function workRow(carpenter, date, run, customParts) {
     const more = el('button', { className: 'opt cp-more', type: 'button', textContent: '＋ بند آخر', onclick: addCustom });
     box.replaceChildren(el('b', { textContent: 'العفش' }),
       chipRow(CARPENTER_PIECES, piece, (name) => { piece = name; memory.piece = name; build(); draw(); }),
-      ...(piece ? [el('b', { textContent: `${piece} — العدد والأجر لكل بند` }), list, more] : []));
+      ...(piece ? [el('b', { textContent: `${piece} - العدد والأجر لكل بند` }), list, more] : []));
   };
   build();
   draw();

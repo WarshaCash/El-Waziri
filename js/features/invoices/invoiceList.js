@@ -21,17 +21,17 @@ export async function renderList(v) {
     for (const i of invs) { if (settled.has(i.customerId)) continue; const c = cm[i.customerId] || {}; if (s && !normText(c.name || '').includes(s) && !(c.phone || '').includes(s)) continue; if (!groups.has(i.customerId)) groups.set(i.customerId, []); groups.get(i.customerId).push(i); }
     const rows = [...groups.entries()];
     const shown = rows.reduce((n, [, l]) => n + l.length, 0);
-    info.replaceChildren(`عدد العملاء: ${rows.length} — إجمالي الفواتير: ${shown}`, ...(settled.size ? [' — ', Object.assign(archLink, { textContent: `${settled.size} عميل مسدَّد بالكامل في الأرشيف` })] : []));
+    info.replaceChildren(`عدد العملاء: ${rows.length} - إجمالي الفواتير: ${shown}`, ...(settled.size ? [' - ', Object.assign(archLink, { textContent: `${settled.size} عميل مسدَّد بالكامل في الأرشيف` })] : []));
     holder.replaceChildren(rows.length ? el('table', {}, el('thead', {}, el('tr', {}, ...['العميل', 'الهاتف', 'التاريخ', 'صافي التعاقد', 'المدفوع', 'المتبقي', ''].map(x => el('th', { textContent: x })))),
       el('tbody', {}, ...rows.map(([cid, list]) => {
         const c = cm[cid] || {}, ts = list.map(i => invoiceTotals(items.filter(x => x.invoiceId === i.id), pays.filter(p => p.invoiceId === i.id), i)), sum = k => ts.reduce((a, t) => a + t[k], 0), many = list.length > 1, one = list[0];
-        const nameCell = many ? el('td', {}, el('a', { href: `#/customer?id=${cid}`, textContent: c.name || '—' }), ' ', el('span', { className: 'chip', textContent: `${list.length} فواتير` })) : el('td', { textContent: c.name || '—' });
+        const nameCell = many ? el('td', {}, el('a', { href: `#/customer?id=${cid}`, textContent: c.name || '-' }), ' ', el('span', { className: 'chip', textContent: `${list.length} فواتير` })) : el('td', { textContent: c.name || '-' });
         const acts = many ? el('a', { className: 'btn', href: `#/customer?id=${cid}`, textContent: 'فتح الحساب' })
           : el('div', { className: 'acts' }, el('a', { className: 'btn', href: `#/invoice?id=${one.id}`, textContent: 'فتح' }), el('a', { className: 'btn', href: `#/invoice/edit?id=${one.id}`, textContent: 'تعديل' }),
               el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: () => openDeleteInvoice(one, c.name, ts[0], () => { invs.splice(invs.indexOf(one), 1); if (!invs.length) navigate(); else draw(); }) }));
-        return el('tr', {}, nameCell, el('td', { textContent: c.phone || '—' }), el('td', { textContent: one.invoiceDate }), el('td', { textContent: formatEGP(sum('net')) }), el('td', { textContent: formatEGP(sum('paid')) }), el('td', { textContent: formatEGP(sum('remaining')) }), el('td', {}, acts));
+        return el('tr', {}, nameCell, el('td', { textContent: c.phone || '-' }), el('td', { textContent: one.invoiceDate }), el('td', { textContent: formatEGP(sum('net')) }), el('td', { textContent: formatEGP(sum('paid')) }), el('td', { textContent: formatEGP(sum('remaining')) }), el('td', {}, acts));
       })))
-      : el('div', { className: 'empty', textContent: s ? 'لا توجد فواتير مطابقة للبحث.' : 'لا توجد فواتير عليها مستحقات — كل العملاء مسدَّدون بالكامل وهم في الأرشيف.' }));
+      : el('div', { className: 'empty', textContent: s ? 'لا توجد فواتير مطابقة للبحث.' : 'لا توجد فواتير عليها مستحقات - كل العملاء مسدَّدون بالكامل وهم في الأرشيف.' }));
   };
   q.oninput = draw; v.append(el('div', { className: 'card' }, q, info, holder)); draw(); q.focus();
 }

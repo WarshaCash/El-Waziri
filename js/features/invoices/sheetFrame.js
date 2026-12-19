@@ -10,7 +10,7 @@ const cf = (label, value) => el('span', { className: 'cf' }, el('small', { textC
 const custStrip = (d, blank = false) => el('div', { className: 'sh-cust scr-only' },
   cf('اسم صاحب الفاتورة:', blank ? '' : d.customer?.name || ''),
   cf('التاريخ:', blank ? '' : formatDate(d.invoice.invoiceDate)),
-  cf('الهاتف:', blank ? '' : d.customer?.phone || '—'));
+  cf('الهاتف:', blank ? '' : d.customer?.phone || '-'));
 
 export function buildHead(g, d, blank, heightMm) {
   const logo = el('img', { src: g.logo || 'assets/logo.webp', alt: '', className: 'logo' });

@@ -51,13 +51,13 @@ export async function renderDashboard(v) {
   const debtsSummary = due.length ? `${due.length} عميل · ${formatEGP(dueTotal)}` : 'لا توجد مديونيات';
   const latestSummary = latest.length ? `${d.i.length} فاتورة · آخرها ${formatEGP(latest[0].netContractPiastres)}` : 'لا توجد فواتير';
   const noInvoices = emptyState({ title: 'لا توجد فواتير بعد', text: 'ابدأ بإنشاء أول فاتورة لعميلك.', action: 'أنشئ أول فاتورة', href: '#/invoices/new' });
-  const noDebts = d.c.length ? 'لا توجد مديونيات — كل العملاء مسدَّدون.' : emptyState({ title: 'لا يوجد عملاء بعد', text: 'أضف عميلك الأول لتسجّل فواتيره ودفعاته.', action: 'أضف أول عميل', href: '#/customers' });
+  const noDebts = d.c.length ? 'لا توجد مديونيات - كل العملاء مسدَّدون.' : emptyState({ title: 'لا يوجد عملاء بعد', text: 'أضف عميلك الأول لتسجّل فواتيره ودفعاته.', action: 'أضف أول عميل', href: '#/customers' });
   v.append(
     el('div', { className: 'tiles' }, tile('فاتورة جديدة', '#/invoices/new', null, TILE_ICONS.invoice, true), tile('تحصيل دفعة', null, () => openPalette('collect'), TILE_ICONS.collect, true), tile('العملاء', '#/customers', null, TILE_ICONS.customers), tile('المصروفات', '#/expenses', null, TILE_ICONS.expenses), tile('الخزينة', '#/treasury', null, TILE_ICONS.treasury)),
     el('div', { className: 'grid kpis' }, kpi('إجمالي المستحق على العملاء', formatEGP(dueTotal), 'hero'), kpi('إجمالي المدفوع من العملاء', formatEGP(paidTotal)), kpi('العملاء', String(d.c.length)), kpi('الفواتير', String(d.i.length))),
     el('div', { className: 'cols2 with-cp' },
       foldCard('أعلى المديونيات', 'topDebts', debtsSummary, tbl(['العميل', 'المستحق', ''], topDue.map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id), 'btn sm ghost')]), noDebts, { mini: true, cls: ['c-name', 'c-amt', 'c-act'], hrefs: topDue.map(r => `#/customer?id=${r.c.id}`) })),
-      foldCard('آخر الفواتير', 'latestInvoices', latestSummary, tbl(['التاريخ', 'العميل', 'الإجمالي', ''], latest.map(i => [formatDateShort(i.invoiceDate), cname[i.customerId] || '—', formatEGP(i.netContractPiastres), link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm ghost')]), noInvoices, { mini: true, cls: ['c-date', 'c-name', 'c-amt', 'c-act'], hrefs: latest.map(i => `#/invoice?id=${i.id}`) })),
+      foldCard('آخر الفواتير', 'latestInvoices', latestSummary, tbl(['التاريخ', 'العميل', 'الإجمالي', ''], latest.map(i => [formatDateShort(i.invoiceDate), cname[i.customerId] || '-', formatEGP(i.netContractPiastres), link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm ghost')]), noInvoices, { mini: true, cls: ['c-date', 'c-name', 'c-amt', 'c-act'], hrefs: latest.map(i => `#/invoice?id=${i.id}`) })),
       await carpentersPanel({ foldKey: 'carpentersHome' })));
 }
 

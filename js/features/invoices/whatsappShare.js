@@ -36,7 +36,7 @@ export function invoiceMessage({ customer, invoice, totals, business }) {
 /** الفاتورة كاملة كنص (للإرسال المباشر عبر رابط واتساب عندما لا تدعم المنصة مشاركة الملفات). */
 export function invoiceFullText({ customer, invoice, items, totals, business }) {
   const rows = (items || []).map((i, n) => {
-    const lines = i.lines && i.lines.length ? i.lines.map(l => [l.text, l.size].filter(x => x && x !== '—').join(' ')).join('، ') : [i.description, i.sizeText].filter(Boolean).join(' ');
+    const lines = i.lines && i.lines.length ? i.lines.map(l => [l.text, l.size].filter(x => x && x !== '-' && x !== '—').join(' ')).join('، ') : [i.description, i.sizeText].filter(Boolean).join(' ');
     const price = i.unitPricePiastres > 0 ? ` = ${formatEGP(i.qty * i.unitPricePiastres)}` : '';
     return `${n + 1}) ${lines} × ${i.qty}${price}`;
   });
@@ -50,9 +50,9 @@ const canShareFile = (file) => typeof navigator.canShare === 'function' && typeo
 
 /** يجهّز صور الفاتورة الكاملة مسبقاً (عملية بطيئة على الهاتف، لذلك تُنفَّذ قبل الضغط). */
 export async function prepareInvoiceImages(data, clause) {
-  const jpegs = await invoiceImages(data, clause);
+  const pngs = await invoiceImages(data, clause);
   const base = `فاتورة ${safeName(data.customer?.name || 'عميل')}`;
-  return { images: jpegs.map((b, i) => new File([b], jpegs.length > 1 ? `${base} ${i + 1}.jpg` : `${base}.jpg`, { type: 'image/jpeg' })) };
+  return { images: pngs.map((b, i) => new File([b], pngs.length > 1 ? `${base} ${i + 1}.png` : `${base}.png`, { type: 'image/png' })) };
 }
 
 /** يحفظ الصور على الجهاز (حين لا تدعم المنصة مشاركة الملفات). */

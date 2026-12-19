@@ -96,5 +96,5 @@ export function lastPartRate(carpenter, piece, part) {
   return rows.length ? rows[rows.length - 1].unitPiastres : null;
 }
 
-/** عنوان تصميم للعرض: «نوم — دولاب» (أو العفش فقط للسجلات القديمة بلا بند). */
-export const workTitle = (w) => (w.part ? `${w.piece} — ${w.part}` : w.piece);
+/** عنوان تصميم للعرض: «نوم - دولاب» (أو العفش فقط للسجلات القديمة بلا بند). */
+export const workTitle = (w) => (w.part ? `${w.piece} - ${w.part}` : w.piece);

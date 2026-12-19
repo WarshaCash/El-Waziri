@@ -93,7 +93,7 @@ const rowDelete = (merchant, mine) => button('حذف', async () => {
 function merchantsList({ merchants, invoices }) {
   const rows = merchants.map((m) => {
     const mine = invoices.filter((i) => i.merchantId === m.id), a = merchantAccount(mine);
-    return [m.name, m.phone || '—', a.count, formatEGP(a.total), formatEGP(a.paid), formatEGP(a.remaining),
+    return [m.name, m.phone || '-', a.count, formatEGP(a.total), formatEGP(a.paid), formatEGP(a.remaining),
       el('span', { className: 'actions' }, link(`#/merchants?m=${m.id}`, 'فتح الملف'), rowDelete(m, mine))];
   });
   const empty = el('div', { className: 'empty', textContent: 'لم تُضف تجاراً بعد.' });
@@ -161,7 +161,7 @@ function merchantFile(merchant, invoices, merchants) {
   return [
     el('div', { className: 'card inv-bar' },
       el('div', { className: 'inv-info' }, el('h2', { className: 'pname', textContent: merchant.name }),
-        el('span', { className: 'pal-sub', textContent: `${merchant.phone || ''}  —  ${formatDate(merchant.createdAt)}` })),
+        el('span', { className: 'pal-sub', textContent: `${merchant.phone || ''}  -  ${formatDate(merchant.createdAt)}` })),
       el('div', { className: 'actions' }, link(`#/merchants?m=${merchant.id}&new=1`, 'فاتورة جديدة', 'btn'),
         button('تعديل البيانات', () => { edit.hidden = !edit.hidden; }, 'btn light'), link('#/merchants', 'كل التجار', 'btn light'),
         dropMerchantButton(merchant, mine))),

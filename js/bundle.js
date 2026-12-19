@@ -128,12 +128,12 @@ function parsePiastres(input) {
 }
 /** نص مبلغ للعرض داخل حقل إدخال: بفواصل آلاف وبلا كسور صفرية (150000 قرش → 1,500). */
 const moneyInputText = p => (p / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
-/** مبلغ بأرقام لاتينية موحّدة بلا كسور صفرية: 3,000 ج.م — 3,000.50 ج.م */
+/** مبلغ بأرقام لاتينية موحّدة بلا كسور صفرية: 3,000 ج.م - 3,000.50 ج.م */
 const formatEGP = p => { const a = Math.abs(p), fr = a % 100; return (p < 0 ? '−' : '') + Math.floor(a / 100).toLocaleString('en-US') + (fr ? '.' + String(fr).padStart(2, '0') : '') + ' ج.م'; };
 /** 2026-11-14 → 14 / 11 / 2026 */
-const formatDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]} / ${m[2]} / ${m[1]}` : (iso || '—'); };
+const formatDate = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]} / ${m[2]} / ${m[1]}` : (iso || '-'); };
 /** 2026-11-14 → 14/11/2026 (مدمج بلا مسافات: لا ينكسر على سطرين في الشاشات الضيقة) */
-const formatDateShort = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || '—'); };
+const formatDateShort = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || '-'); };
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
 const nowISO = () => new Date().toISOString();
 /** تاريخ اليوم بالتوقيت المحلي YYYY-MM-DD (toISOString يعطي توقيت UTC فيتأخر يوماً بعد منتصف الليل في مصر). */
@@ -540,7 +540,7 @@ const MONEY_KINDS = {
 async function addMoney(kind, input) {
   const { store, sign, auditAction } = MONEY_KINDS[kind === 'expense' ? 'expense' : 'income'];
   const clean = kind === 'expense' ? validateExpense(input) : null;
-  const label = clean ? `${clean.category} — ${workshopName(clean.workshop)}` : input.category || '';
+  const label = clean ? `${clean.category} - ${workshopName(clean.workshop)}` : input.category || '';
   return inTransaction([store, 'cashTransactions', 'auditLogs'], (tx) => {
     const record = stamp({ status: 'active', ...input, ...clean });
     tx.objectStore(store).add(record);
@@ -556,7 +556,7 @@ async function addMoney(kind, input) {
 /** تعديل مصروف فعّال: السجل + قيد الخزينة المرتبط به + التدقيق في معاملة واحدة. */
 async function updateExpense(id, input) {
   const clean = validateExpense(input);
-  const label = `${clean.category} — ${workshopName(clean.workshop)}`;
+  const label = `${clean.category} - ${workshopName(clean.workshop)}`;
   return inTransaction(['expenses', 'cashTransactions', 'auditLogs'], async (tx) => {
     const record = await request(tx.objectStore('expenses').get(id));
     if (!record || record.status !== 'active') throw new Error('لا يمكن تعديل مصروف غير فعّال');
@@ -902,7 +902,7 @@ async function openPalette(mode = 'search') {
     else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); draw(); }
     else if (e.key === 'Enter') { e.preventDefault(); act(shown[sel]); }
   };
-  openModal(mode === 'collect' ? 'تحصيل دفعة — اختر العميل' : 'بحث سريع', el('div', {}, input, list), { wide: true }); input.focus(); draw();
+  openModal(mode === 'collect' ? 'تحصيل دفعة - اختر العميل' : 'بحث سريع', el('div', {}, input, list), { wide: true }); input.focus(); draw();
 }
 
 /** تحصيل سريع: اكتب المبلغ واضغط Enter. الافتراضي: أقدم فاتورة بها متبقي. */
@@ -912,7 +912,7 @@ async function openCollect(customerId, invoiceId = null) {
   const open = inv.filter(i => i.status === 'active').map(i => ({ i, t: invoiceTotals(d.by[i.id] || [], pay.filter(p => p.invoiceId === i.id), i) })).sort((a, b) => a.i.invoiceDate.localeCompare(b.i.invoiceDate));
   const remOf = id => id ? (open.find(x => x.i.id === id)?.t.remaining ?? 0) : Math.max(balance, 0);
   const amt = el('input', { className: 'big', placeholder: '0', inputMode: 'decimal', autocomplete: 'off' });
-  const target = el('select', {}, el('option', { value: '', textContent: 'على حساب العميل' }), ...open.map(({ i, t }) => el('option', { value: i.id, textContent: `فاتورة ${formatDate(i.invoiceDate)} — متبقي ${formatEGP(t.remaining)}` })));
+  const target = el('select', {}, el('option', { value: '', textContent: 'على حساب العميل' }), ...open.map(({ i, t }) => el('option', { value: i.id, textContent: `فاتورة ${formatDate(i.invoiceDate)} - متبقي ${formatEGP(t.remaining)}` })));
   target.value = invoiceId || open.find(x => x.t.remaining > 0)?.i.id || '';
   let method = 'نقدي';
   const segs = ['نقدي', 'تحويل', 'أخرى'].map(m => { const b = el('button', { className: 'seg' + (m === method ? ' on' : ''), type: 'button', textContent: m }); b.onclick = () => { method = m; segs.forEach(s => s.classList.toggle('on', s === b)); amt.focus(); }; return b; });
@@ -932,7 +932,7 @@ async function openCollect(customerId, invoiceId = null) {
       closeModal(); toast(`تم تحصيل ${formatEGP(p.amountPiastres)} من ${c.name}`); navigate();
     } catch (x) { err.textContent = x.message; btn.disabled = false; }
   };
-  openModal(`تحصيل دفعة — ${c.name}`, el('div', { className: 'modal-body' }, el('div', { className: 'modal-info' }, el('span', { className: 'pal-sub', textContent: c.phone || '' }), el('span', { className: 'chip ' + (balance > 0 ? 'due' : 'ok'), textContent: balText(balance) })), form));
+  openModal(`تحصيل دفعة - ${c.name}`, el('div', { className: 'modal-body' }, el('div', { className: 'modal-info' }, el('span', { className: 'pal-sub', textContent: c.phone || '' }), el('span', { className: 'chip ' + (balance > 0 ? 'due' : 'ok'), textContent: balText(balance) })), form));
   amt.focus();
 }
 
@@ -1064,8 +1064,8 @@ function lastPartRate(carpenter, piece, part) {
   return rows.length ? rows[rows.length - 1].unitPiastres : null;
 }
 
-/** عنوان تصميم للعرض: «نوم — دولاب» (أو العفش فقط للسجلات القديمة بلا بند). */
-const workTitle = (w) => (w.part ? `${w.piece} — ${w.part}` : w.piece);
+/** عنوان تصميم للعرض: «نوم - دولاب» (أو العفش فقط للسجلات القديمة بلا بند). */
+const workTitle = (w) => (w.part ? `${w.piece} - ${w.part}` : w.piece);
 
 return {CARPENTER_PIECES, partsFor, CARPENTER_PARTS_KEY, carpenterKey, carpentersFrom, validateCarpenterName, validateWorkLines, workTotal, carpenterPayments, carpenterAccount, lastPartRate, workTitle};
 })();
@@ -1262,7 +1262,7 @@ const {toast} = __m["ui/ui"];
 /** حذف فاتورة نهائياً (مشترك بين قائمة الفواتير وملف العميل والرئيسية): رسالة تأكيد واحدة ثم يُمحى كل أثرها. */
 async function openDeleteInvoice(inv, customerName, t, onDone) {
   const paid = t.paid > 0 ? ` ودفعاتها (${formatEGP(t.paid)}) وقيودها في الخزينة` : '';
-  const message = `حذف فاتورة «${customerName || '—'}» بتاريخ ${formatDate(inv.invoiceDate)} وإجماليها ${formatEGP(t.net)} نهائياً؟\n`
+  const message = `حذف فاتورة «${customerName || '-'}» بتاريخ ${formatDate(inv.invoiceDate)} وإجماليها ${formatEGP(t.net)} نهائياً؟\n`
     + `ستُمحى مع بنودها${paid} وكل سجلاتها من النظام كأنها لم تكن، ولا يمكن التراجع.`;
   if (!(await confirmDialog({ title: 'حذف فاتورة', message, confirmText: 'حذف نهائياً', danger: true }))) return;
   try {
@@ -1383,7 +1383,7 @@ function listRow(carpenter, expenses, date, run, root) {
   const who = el('button', { className: 'cp-who', type: 'button', onclick: open },
     el('b', { textContent: carpenter.name }),
     el('small', { className: 'cp-state ' + state.cls, textContent: state.text }),
-    el('small', { className: 'cp-last', textContent: last ? `آخر دفعة: ${money(last.amountPiastres)} — ${formatDate(last.date)}` : '' }));
+    el('small', { className: 'cp-last', textContent: last ? `آخر دفعة: ${money(last.amountPiastres)} - ${formatDate(last.date)}` : '' }));
   return el('form', { className: 'cp-line ' + state.cls, onsubmit: (e) => { e.preventDefault(); pay(); } },
     who, amount, el('button', { className: 'btn', textContent: 'تسديد' }), button('فتح الحساب', open, 'btn light sm'));
 }
@@ -1516,7 +1516,7 @@ function workRow(carpenter, date, run, customParts) {
     const more = el('button', { className: 'opt cp-more', type: 'button', textContent: '＋ بند آخر', onclick: addCustom });
     box.replaceChildren(el('b', { textContent: 'العفش' }),
       chipRow(CARPENTER_PIECES, piece, (name) => { piece = name; memory.piece = name; build(); draw(); }),
-      ...(piece ? [el('b', { textContent: `${piece} — العدد والأجر لكل بند` }), list, more] : []));
+      ...(piece ? [el('b', { textContent: `${piece} - العدد والأجر لكل بند` }), list, more] : []));
   };
   build();
   draw();
@@ -1694,13 +1694,13 @@ async function renderDashboard(v) {
   const debtsSummary = due.length ? `${due.length} عميل · ${formatEGP(dueTotal)}` : 'لا توجد مديونيات';
   const latestSummary = latest.length ? `${d.i.length} فاتورة · آخرها ${formatEGP(latest[0].netContractPiastres)}` : 'لا توجد فواتير';
   const noInvoices = emptyState({ title: 'لا توجد فواتير بعد', text: 'ابدأ بإنشاء أول فاتورة لعميلك.', action: 'أنشئ أول فاتورة', href: '#/invoices/new' });
-  const noDebts = d.c.length ? 'لا توجد مديونيات — كل العملاء مسدَّدون.' : emptyState({ title: 'لا يوجد عملاء بعد', text: 'أضف عميلك الأول لتسجّل فواتيره ودفعاته.', action: 'أضف أول عميل', href: '#/customers' });
+  const noDebts = d.c.length ? 'لا توجد مديونيات - كل العملاء مسدَّدون.' : emptyState({ title: 'لا يوجد عملاء بعد', text: 'أضف عميلك الأول لتسجّل فواتيره ودفعاته.', action: 'أضف أول عميل', href: '#/customers' });
   v.append(
     el('div', { className: 'tiles' }, tile('فاتورة جديدة', '#/invoices/new', null, TILE_ICONS.invoice, true), tile('تحصيل دفعة', null, () => openPalette('collect'), TILE_ICONS.collect, true), tile('العملاء', '#/customers', null, TILE_ICONS.customers), tile('المصروفات', '#/expenses', null, TILE_ICONS.expenses), tile('الخزينة', '#/treasury', null, TILE_ICONS.treasury)),
     el('div', { className: 'grid kpis' }, kpi('إجمالي المستحق على العملاء', formatEGP(dueTotal), 'hero'), kpi('إجمالي المدفوع من العملاء', formatEGP(paidTotal)), kpi('العملاء', String(d.c.length)), kpi('الفواتير', String(d.i.length))),
     el('div', { className: 'cols2 with-cp' },
       foldCard('أعلى المديونيات', 'topDebts', debtsSummary, tbl(['العميل', 'المستحق', ''], topDue.map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id), 'btn sm ghost')]), noDebts, { mini: true, cls: ['c-name', 'c-amt', 'c-act'], hrefs: topDue.map(r => `#/customer?id=${r.c.id}`) })),
-      foldCard('آخر الفواتير', 'latestInvoices', latestSummary, tbl(['التاريخ', 'العميل', 'الإجمالي', ''], latest.map(i => [formatDateShort(i.invoiceDate), cname[i.customerId] || '—', formatEGP(i.netContractPiastres), link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm ghost')]), noInvoices, { mini: true, cls: ['c-date', 'c-name', 'c-amt', 'c-act'], hrefs: latest.map(i => `#/invoice?id=${i.id}`) })),
+      foldCard('آخر الفواتير', 'latestInvoices', latestSummary, tbl(['التاريخ', 'العميل', 'الإجمالي', ''], latest.map(i => [formatDateShort(i.invoiceDate), cname[i.customerId] || '-', formatEGP(i.netContractPiastres), link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm ghost')]), noInvoices, { mini: true, cls: ['c-date', 'c-name', 'c-amt', 'c-act'], hrefs: latest.map(i => `#/invoice?id=${i.id}`) })),
       await carpentersPanel({ foldKey: 'carpentersHome' })));
 }
 
@@ -1757,7 +1757,7 @@ async function renderAccounts(v) {
 async function renderStatement(v, params) {
   const c = await get('customers', params.get('id')); if (!c) throw new Error('العميل غير موجود');
   const d = await load(), { inv, pay } = forCustomer(d, c), st = customerStatement(c, inv, d.by, pay);
-  v.append(el('div', { className: 'card' }, el('h3', { textContent: `كشف حساب: ${c.name}` }), tbl(['التاريخ', 'الحركة', 'المرجع', 'مدين', 'دائن', 'الرصيد بعد الحركة'], st.map(r => [r.date.slice(0, 10), r.type, r.ref ? String(r.ref).slice(0, 8) : '—', r.debit ? formatEGP(r.debit) : '—', r.credit ? formatEGP(r.credit) : '—', formatEGP(r.balance)]), 'لا توجد حركات.'),
+  v.append(el('div', { className: 'card' }, el('h3', { textContent: `كشف حساب: ${c.name}` }), tbl(['التاريخ', 'الحركة', 'المرجع', 'مدين', 'دائن', 'الرصيد بعد الحركة'], st.map(r => [r.date.slice(0, 10), r.type, r.ref ? String(r.ref).slice(0, 8) : '-', r.debit ? formatEGP(r.debit) : '-', r.credit ? formatEGP(r.credit) : '-', formatEGP(r.balance)]), 'لا توجد حركات.'),
     el('button', { className: 'btn no-print', textContent: 'طباعة', onclick: () => print() })));
 }
 
@@ -1787,13 +1787,13 @@ async function renderReports(v) {
   const inR = x => (!from.value || x >= from.value) && (!to.value || x <= to.value), okC = id => !cust.value || id === cust.value, S = a => a.reduce((s, x) => s + x, 0);
   const run = () => {
     const k = kind.value; let body;
-    if (k === 'sales') { const r = d.i.filter(i => i.status === 'active' && inR(i.invoiceDate) && okC(i.customerId)).map(i => ({ ...i, net: invoiceTotals(d.by[i.id] || [], [], i).net })); body = [tbl(['التاريخ', 'العميل', 'قيمة التعاقد'], r.map(i => [i.invoiceDate, name[i.customerId] || '—', formatEGP(i.net)])), el('p', { textContent: `الإجمالي: ${formatEGP(S(r.map(i => i.net)))}` })]; }
+    if (k === 'sales') { const r = d.i.filter(i => i.status === 'active' && inR(i.invoiceDate) && okC(i.customerId)).map(i => ({ ...i, net: invoiceTotals(d.by[i.id] || [], [], i).net })); body = [tbl(['التاريخ', 'العميل', 'قيمة التعاقد'], r.map(i => [i.invoiceDate, name[i.customerId] || '-', formatEGP(i.net)])), el('p', { textContent: `الإجمالي: ${formatEGP(S(r.map(i => i.net)))}` })]; }
     if (k === 'coll') { const r = d.p.filter(p => p.status === 'active' && inR(p.paidAt) && okC(p.customerId)), m = {}; r.forEach(p => m[p.method] = (m[p.method] || 0) + p.amountPiastres);
-      body = [tbl(['التاريخ', 'العميل', 'المبلغ', 'الطريقة', 'سند القبض'], r.map(p => [p.paidAt, name[p.customerId] || '—', formatEGP(p.amountPiastres), p.method, p.receiptNo || '—'])), el('p', { textContent: `الإجمالي: ${formatEGP(S(r.map(p => p.amountPiastres)))} — ` + Object.entries(m).map(([a, b]) => `${a}: ${formatEGP(b)}`).join('، ') })]; }
+      body = [tbl(['التاريخ', 'العميل', 'المبلغ', 'الطريقة', 'سند القبض'], r.map(p => [p.paidAt, name[p.customerId] || '-', formatEGP(p.amountPiastres), p.method, p.receiptNo || '-'])), el('p', { textContent: `الإجمالي: ${formatEGP(S(r.map(p => p.amountPiastres)))} - ` + Object.entries(m).map(([a, b]) => `${a}: ${formatEGP(b)}`).join('، ') })]; }
     if (k === 'bal') { const r = d.c.filter(c => okC(c.id)).map(c => { const { inv, pay } = forCustomer(d, c); return [c, customerBalance(c, inv, d.by, pay)]; }).filter(([, b]) => b !== 0);
       body = [tbl(['العميل', 'الرصيد', 'الحالة'], r.map(([c, b]) => [c.name, formatEGP(Math.abs(b)), b > 0 ? 'مستحق على العميل' : 'رصيد دائن للعميل']), 'لا توجد أرصدة.')]; }
     if (k === 'exp') { const r = [...exps.map(x => ['مصروف', x]), ...incs.map(x => ['إيراد', x])].filter(([, x]) => x.status === 'active' && inR(x.date)).sort((a, b) => a[1].date.localeCompare(b[1].date));
-      body = [tbl(['التاريخ', 'النوع', 'البند', 'خاص بـ', 'المبلغ'], r.map(([t, x]) => [x.date, t, x.category, t === 'مصروف' ? workshopName(x.workshop) : '—', formatEGP(x.amountPiastres)])), el('p', { textContent: `المصروفات: ${formatEGP(S(r.filter(([t]) => t === 'مصروف').map(([, x]) => x.amountPiastres)))} — الإيرادات الأخرى: ${formatEGP(S(r.filter(([t]) => t === 'إيراد').map(([, x]) => x.amountPiastres)))}` })]; }
+      body = [tbl(['التاريخ', 'النوع', 'البند', 'خاص بـ', 'المبلغ'], r.map(([t, x]) => [x.date, t, x.category, t === 'مصروف' ? workshopName(x.workshop) : '-', formatEGP(x.amountPiastres)])), el('p', { textContent: `المصروفات: ${formatEGP(S(r.filter(([t]) => t === 'مصروف').map(([, x]) => x.amountPiastres)))} - الإيرادات الأخرى: ${formatEGP(S(r.filter(([t]) => t === 'إيراد').map(([, x]) => x.amountPiastres)))}` })]; }
     if (k === 'cash') { const r = txs.filter(t => inR(t.date)).sort((a, b) => a.date.localeCompare(b.date)); body = [tbl(['التاريخ', 'النوع', 'البيان', 'المبلغ'], r.map(t => [t.date, t.type, t.label || '', (cashSign(t) < 0 ? '−' : '+') + formatEGP(t.amountPiastres)])), el('p', { textContent: `صافي الحركة في الفترة: ${formatEGP(S(r.map(t => cashSign(t) * t.amountPiastres)))}` })]; }
     out.replaceChildren(...body);
   };
@@ -1898,7 +1898,7 @@ async function renderCustomers(v, params) {
   const draw = () => {
     const q = normText(search.value), rows = all.filter(c => !q || normText(c.name).includes(q) || (c.phone || '').includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     info.textContent = `عدد العملاء: ${rows.length}${q ? ` من ${all.length}` : ''}`;
-    body.replaceChildren(...rows.map(c => el('tr', {}, el('td', {}, el('a', { href: `#/customer?id=${c.id}`, textContent: c.name })), el('td', { textContent: c.phone || '—' }), el('td', {}, el('div', { className: 'acts' },
+    body.replaceChildren(...rows.map(c => el('tr', {}, el('td', {}, el('a', { href: `#/customer?id=${c.id}`, textContent: c.name })), el('td', { textContent: c.phone || '-' }), el('td', {}, el('div', { className: 'acts' },
       el('button', { className: 'btn', type: 'button', textContent: 'تعديل', onclick: () => setMode(c) }),
       el('button', { className: 'btn', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(c.id) }),
       el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: async () => {
@@ -1951,8 +1951,8 @@ return {customersFeature};
 })();
 __m["domain/catalog/defaultCatalog"] = (() => {
 // القيم الافتراضية للأقسام والاستايلات. قابلة للتعديل من شاشة «الأقسام والاستايلات» وتُحفظ في الإعدادات.
-// kind يحدد قاعدة التحقق (input:'typed' في قسم العدد = حقل يُكتب فيه الرقم بدل أزرار الاختيار) (انظر kinds/): rooms|kids|includes (مشتملات) — count (عدد) — size (مقاس واحد حر بلا حدود)
-//   — entree (انتريه: 1 أو 2 كنبة + 1 أو 2 كرسي + ترابيزة) — fixed (نص ثابت) — free (بند حر).
+// kind يحدد قاعدة التحقق (input:'typed' في قسم العدد = حقل يُكتب فيه الرقم بدل أزرار الاختيار) (انظر kinds/): rooms|kids|includes (مشتملات) - count (عدد) - size (مقاس واحد حر بلا حدود)
+//   - entree (انتريه: 1 أو 2 كنبة + 1 أو 2 كرسي + ترابيزة) - fixed (نص ثابت) - free (بند حر).
 const DEFAULT_STYLES = ['مودرن', 'كلاسيك', 'نوم مقبض', 'أولومبيات', 'مروحة', 'استانلس'];
 
 const DEFAULT_CATEGORIES = [
@@ -2216,12 +2216,12 @@ function normalizeRoom(def, raw, { styles }) {
     try {
       size = normalizeSize(value.width, value.length);
     } catch (e) {
-      throw new Error(`${names[key]} — ${e.message}`);
+      throw new Error(`${names[key]} - ${e.message}`);
     }
     if (size) Object.assign(spec, { widthCm: size.widthCm, lengthCm: size.lengthCm });
     includes[key] = spec;
-    parts.push(size ? `${label} — ${size.text}` : label);
-    lines.push({ text: label, size: size ? size.text : '—' });
+    parts.push(size ? `${label} - ${size.text}` : label);
+    lines.push({ text: label, size: size ? size.text : '-' });
   }
   return {
     specs: { style, wardrobeType: raw.wardrobeType || null, includes },
@@ -2582,7 +2582,7 @@ const cf = (label, value) => el('span', { className: 'cf' }, el('small', { textC
 const custStrip = (d, blank = false) => el('div', { className: 'sh-cust scr-only' },
   cf('اسم صاحب الفاتورة:', blank ? '' : d.customer?.name || ''),
   cf('التاريخ:', blank ? '' : formatDate(d.invoice.invoiceDate)),
-  cf('الهاتف:', blank ? '' : d.customer?.phone || '—'));
+  cf('الهاتف:', blank ? '' : d.customer?.phone || '-'));
 
 function buildHead(g, d, blank, heightMm) {
   const logo = el('img', { src: g.logo || 'assets/logo.webp', alt: '', className: 'logo' });
@@ -2687,21 +2687,21 @@ const showPriceOf = d => d.items.some(i => i.unitPricePiastres > 0);
 function itemRows(d, showPrice) {
   const rows = [];
   d.items.forEach((i, n) => {
-    const lines = i.lines && i.lines.length ? i.lines.map(l => ({ ...l })) : [{ text: i.description, size: i.sizeText || '—' }];
+    const lines = i.lines && i.lines.length ? i.lines.map(l => ({ ...l })) : [{ text: i.description, size: i.sizeText || '-' }];
     if (i.notes) lines.push({ text: `ملاحظات: ${i.notes}`, size: '' });
     const rs = lines.length;
     lines.forEach((ln, k) => {
       const tr = el('tr', { className: k === rs - 1 ? 'last' : '' });
       if (k === 0) tr.append(tds(n + 1, rs, 'mid c'), tds(i.category, rs, 'mid'));
       tr.append(td(ln.text, 'pre'), td(ln.size, 'sz'));
-      if (k === 0) { tr.append(tds(i.qty, rs, 'mid c num')); if (showPrice) tr.append(tds(i.unitPricePiastres > 0 ? formatEGP(i.qty * i.unitPricePiastres) : '—', rs, 'mid c amt')); }
+      if (k === 0) { tr.append(tds(i.qty, rs, 'mid c num')); if (showPrice) tr.append(tds(i.unitPricePiastres > 0 ? formatEGP(i.qty * i.unitPricePiastres) : '-', rs, 'mid c amt')); }
       rows.push(tr);
     });
   });
   return rows;
 }
 const payTable = pays => el('div', {}, el('h3', { textContent: 'سجل الدفعات المسددة بالتاريخ' }), el('table', { className: 'sh-pay' }, el('thead', {}, el('tr', {}, ...['التاريخ', 'المبلغ', 'طريقة الدفع', 'سند القبض', 'ملاحظات'].map(x => el('th', { textContent: x })))),
-  el('tbody', {}, ...pays.map(p => el('tr', {}, td(formatDate(p.paidAt)), td(formatEGP(p.amountPiastres), 'amt'), td(p.method), td(p.receiptNo || '—'), td(p.notes || '—'))))));
+  el('tbody', {}, ...pays.map(p => el('tr', {}, td(formatDate(p.paidAt)), td(formatEGP(p.amountPiastres), 'amt'), td(p.method), td(p.receiptNo || '-'), td(p.notes || '-'))))));
 const sumTable = t => {
   const sum = [['الإجمالي', t.net, 'net'], ['المدفوعات', t.paid, 'paid'], ['المتبقي', t.remaining, 'due']];
   if (t.credit) sum.push(['رصيد دائن للعميل (زيادة عن المطلوب)', t.credit, 'credit']);
@@ -2808,19 +2808,19 @@ const {confirmDialog} = __m["ui/dialog"];
 const MAX_SHOWN = 30;
 const NEW = 'new';
 const digitsOf = (text) => toLatinDigits(text).replace(/\D/g, '');
-const labelOf = (c) => `${c.name}${c.phone ? ' — ' + c.phone : ''}`;
+const labelOf = (c) => `${c.name}${c.phone ? ' - ' + c.phone : ''}`;
 let comboSeq = 0;
 
 /**
  * options: { customers, exceptional, editing, paymentsLocked, preselectId, onChange }
  *  - exceptional: فاتورة استثنائية (الهاتف اختياري، والعميل اليدوي هو الخيار الأول والافتراضي)
  *  - editing: فاتورة قائمة (لا إضافة عميل جديد)، وpaymentsLocked يمنع تغيير العميل بعد وجود دفعات
- * يعيد { fields, manualBox, current(), resolve() } — resolve() غير متزامنة لأنها قد تسأل عن عميل مكرر.
+ * يعيد { fields, manualBox, current(), resolve() } - resolve() غير متزامنة لأنها قد تسأل عن عميل مكرر.
  */
 function createCustomerPicker({ customers, exceptional, editing, paymentsLocked, preselectId, onChange }) {
   const manualAllowed = !editing;
   const phoneRequired = !exceptional;
-  const manualText = exceptional ? '— إدخال اسم عميل يدوياً —' : '＋ عميل جديد';
+  const manualText = exceptional ? '- إدخال اسم عميل يدوياً -' : '＋ عميل جديد';
   const id = `cust-combo-${++comboSeq}`;
 
   let selected = null;     // { id } لعميل موجود، أو NEW، أو null (لم يُختر بعد)
@@ -3141,7 +3141,7 @@ const {grp} = __m["ui/controls"];
 function buildFreeFields(def, scope) {
   const name = el('input', { placeholder: 'مثال: مكتب مدير' });
   const description = el('input', { placeholder: 'اختياري' });
-  const size = el('input', { placeholder: 'اختياري — مثال: 200 × 80 سم' });
+  const size = el('input', { placeholder: 'اختياري - مثال: 200 × 80 سم' });
   scope.root.append(
     scope.req(grp('اسم البند (مطلوب)', name), () => !name.value.trim()),
     grp('الوصف', description),
@@ -3210,7 +3210,7 @@ function commodeFields(body, scope) {
 /** الشماعة: خياران اختياريان يمكن تحديدهما أو إلغاؤهما، وتحديد الاثنين معاً جائز. */
 function hangerFields(body) {
   const types = multiChips(HANGER_TYPES);
-  body.append(grp('الشماعة (اختياري — يمكن تحديد الاثنين)', types.root));
+  body.append(grp('الشماعة (اختياري - يمكن تحديد الاثنين)', types.root));
   return () => ({ types: types.get() });
 }
 
@@ -3457,14 +3457,14 @@ const {formatEGP} = __m["core/formatters"];
 
 const HEADERS = ['الصنف', 'المواصفات', 'المقاس', 'الكمية', 'السعر', ''];
 
-const priceText = (item) => (item.unitPricePiastres > 0 ? formatEGP(item.qty * item.unitPricePiastres) : '—');
+const priceText = (item) => (item.unitPricePiastres > 0 ? formatEGP(item.qty * item.unitPricePiastres) : '-');
 
 function itemRow(item, index, onRemove) {
   const remove = el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: () => onRemove(index) });
   return el('tr', {},
     el('td', { textContent: item.category }),
     el('td', { className: 'pre', textContent: item.notes ? `${item.description}\nملاحظة: ${item.notes}` : item.description }),
-    el('td', { className: 'pre', textContent: item.sizeText || '—' }),
+    el('td', { className: 'pre', textContent: item.sizeText || '-' }),
     el('td', { textContent: item.qty }),
     el('td', { textContent: priceText(item) }),
     el('td', {}, remove));
@@ -3696,17 +3696,17 @@ async function renderList(v) {
     for (const i of invs) { if (settled.has(i.customerId)) continue; const c = cm[i.customerId] || {}; if (s && !normText(c.name || '').includes(s) && !(c.phone || '').includes(s)) continue; if (!groups.has(i.customerId)) groups.set(i.customerId, []); groups.get(i.customerId).push(i); }
     const rows = [...groups.entries()];
     const shown = rows.reduce((n, [, l]) => n + l.length, 0);
-    info.replaceChildren(`عدد العملاء: ${rows.length} — إجمالي الفواتير: ${shown}`, ...(settled.size ? [' — ', Object.assign(archLink, { textContent: `${settled.size} عميل مسدَّد بالكامل في الأرشيف` })] : []));
+    info.replaceChildren(`عدد العملاء: ${rows.length} - إجمالي الفواتير: ${shown}`, ...(settled.size ? [' - ', Object.assign(archLink, { textContent: `${settled.size} عميل مسدَّد بالكامل في الأرشيف` })] : []));
     holder.replaceChildren(rows.length ? el('table', {}, el('thead', {}, el('tr', {}, ...['العميل', 'الهاتف', 'التاريخ', 'صافي التعاقد', 'المدفوع', 'المتبقي', ''].map(x => el('th', { textContent: x })))),
       el('tbody', {}, ...rows.map(([cid, list]) => {
         const c = cm[cid] || {}, ts = list.map(i => invoiceTotals(items.filter(x => x.invoiceId === i.id), pays.filter(p => p.invoiceId === i.id), i)), sum = k => ts.reduce((a, t) => a + t[k], 0), many = list.length > 1, one = list[0];
-        const nameCell = many ? el('td', {}, el('a', { href: `#/customer?id=${cid}`, textContent: c.name || '—' }), ' ', el('span', { className: 'chip', textContent: `${list.length} فواتير` })) : el('td', { textContent: c.name || '—' });
+        const nameCell = many ? el('td', {}, el('a', { href: `#/customer?id=${cid}`, textContent: c.name || '-' }), ' ', el('span', { className: 'chip', textContent: `${list.length} فواتير` })) : el('td', { textContent: c.name || '-' });
         const acts = many ? el('a', { className: 'btn', href: `#/customer?id=${cid}`, textContent: 'فتح الحساب' })
           : el('div', { className: 'acts' }, el('a', { className: 'btn', href: `#/invoice?id=${one.id}`, textContent: 'فتح' }), el('a', { className: 'btn', href: `#/invoice/edit?id=${one.id}`, textContent: 'تعديل' }),
               el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: () => openDeleteInvoice(one, c.name, ts[0], () => { invs.splice(invs.indexOf(one), 1); if (!invs.length) navigate(); else draw(); }) }));
-        return el('tr', {}, nameCell, el('td', { textContent: c.phone || '—' }), el('td', { textContent: one.invoiceDate }), el('td', { textContent: formatEGP(sum('net')) }), el('td', { textContent: formatEGP(sum('paid')) }), el('td', { textContent: formatEGP(sum('remaining')) }), el('td', {}, acts));
+        return el('tr', {}, nameCell, el('td', { textContent: c.phone || '-' }), el('td', { textContent: one.invoiceDate }), el('td', { textContent: formatEGP(sum('net')) }), el('td', { textContent: formatEGP(sum('paid')) }), el('td', { textContent: formatEGP(sum('remaining')) }), el('td', {}, acts));
       })))
-      : el('div', { className: 'empty', textContent: s ? 'لا توجد فواتير مطابقة للبحث.' : 'لا توجد فواتير عليها مستحقات — كل العملاء مسدَّدون بالكامل وهم في الأرشيف.' }));
+      : el('div', { className: 'empty', textContent: s ? 'لا توجد فواتير مطابقة للبحث.' : 'لا توجد فواتير عليها مستحقات - كل العملاء مسدَّدون بالكامل وهم في الأرشيف.' }));
   };
   q.oninput = draw; v.append(el('div', { className: 'card' }, q, info, holder)); draw(); q.focus();
 }
@@ -3872,14 +3872,15 @@ function expenseCsv(rows) {
 }
 
 const STYLE = `
-@page{size:A4 portrait;margin:12mm}
+@page{size:A4 portrait;margin:0}
 *{box-sizing:border-box}
-body{margin:0;font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif;color:#13263F;font-size:12px;line-height:1.5;
+body{margin:0;padding:0 12mm;font-family:"Segoe UI",Tahoma,"Noto Naskh Arabic",Arial,sans-serif;color:#13263F;font-size:12px;line-height:1.5;
   -webkit-print-color-adjust:exact;print-color-adjust:exact}
 .head{text-align:center;border-bottom:3px solid #D2A93E;padding-bottom:8px;margin-bottom:12px}
 .head h1{margin:0;font-size:18px;color:#0B2A4A}.head h2{margin:6px 0 0;font-size:15px}.head p{margin:2px 0 0;color:#667489}
 table{width:100%;border-collapse:collapse}
-thead{display:table-header-group}tr{page-break-inside:avoid}
+thead{display:table-header-group}tfoot{display:table-footer-group}.main tr{page-break-inside:avoid}
+.frame{width:100%;border-collapse:collapse}.frame>thead>tr>td,.frame>tfoot>tr>td{height:12mm;padding:0;border:0}.frame>tbody>tr>td{padding:0;border:0;vertical-align:top}
 th{background:#0B2A4A;color:#fff;padding:6px 8px;text-align:right}
 td{padding:5px 8px;border-bottom:1px solid #E7DFCB;vertical-align:top}
 .n{width:32px;text-align:center}.amt{text-align:left;white-space:nowrap;font-weight:700}
@@ -3899,13 +3900,15 @@ function expenseReportHtml({ business, ym, rows, printedAt }) {
   const totals = sum.byWorkshop.map((g) => `<tr><td>إجمالي ${esc(g.name)}</td><td class="amt">${formatEGP(g.total)}</td></tr>`).join('');
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>مصروفات ${esc(monthLabel(ym))}</title>`
     + `<style>${STYLE}</style></head><body>`
+    + `<table class="frame"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td class="main">`
     + `<div class="head"><h1>${esc(business)}</h1><h2>كشف مصروفات شهر ${esc(monthLabel(ym))}</h2>`
     + `<p>من ${formatDate(from)} إلى ${formatDate(to)}</p></div>`
     + `<table><thead><tr><th class="n">م</th><th>التاريخ</th><th>البند</th><th>خاص بـ</th><th>ملاحظات</th><th>المبلغ</th></tr></thead>`
     + `<tbody>${body}</tbody></table>`
     + `<table class="sum"><tbody>${totals}`
     + `<tr class="tot"><td>إجمالي المصروفات</td><td class="amt">${formatEGP(sum.total)}</td></tr></tbody></table>`
-    + `<p class="foot">عدد المصروفات: ${sum.count} — طُبع بتاريخ ${formatDate(printedAt)}</p></body></html>`;
+    + `<p class="foot">عدد المصروفات: ${sum.count} - طُبع بتاريخ ${formatDate(printedAt)}</p>`
+    + `</td></tr></tbody></table></body></html>`;
 }
 
 return {egp, expenseCsv, expenseReportHtml};
@@ -4081,7 +4084,7 @@ async function getBackupFolder(ask) {
   return null;
 }
 /** يعرض الفاتورة الكاملة خارج الشاشة ويحوّلها إلى صفحات JPEG (A4). */
-async function renderPages(data, clause, { trim = false } = {}) {
+async function renderPages(data, clause, { trim = false, type = 'image/jpeg' } = {}) {
   const node = sheet(data, clause, { ...(await getLayout()), mode: 'full', noZoom: true }); node.classList.add('pdf'); const k = Number(node.dataset.fitScale || 1);
   const host = el('div', { style: `position:fixed;left:-12000px;top:0;width:${W}px;background:#fff` }, node); document.body.append(host);
   try {
@@ -4096,14 +4099,16 @@ async function renderPages(data, clause, { trim = false } = {}) {
     clone.querySelectorAll('img.logo').forEach(i => { if (LOGO_DATA) i.setAttribute('src', LOGO_DATA); else i.remove(); });
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject x="0" y="0" width="${W}" height="${H}">${new XMLSerializer().serializeToString(clone)}</foreignObject></svg>`;
     const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('تعذّر تحويل الفاتورة إلى صورة')); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
-    const big = document.createElement('canvas'); big.width = W * S; big.height = H * S; const g = big.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, big.width, big.height); g.drawImage(img, 0, 0, big.width, big.height);
+    // PNG للمشاركة: دقة ×3 (≈2380 بكسل عرضاً) بشرط ألا يتجاوز الكانفس 16 مليون بكسل (حد الهواتف)
+    const SS = type === 'image/png' ? Math.min(3, Math.sqrt(16e6 / (W * H))) : S;
+    const big = document.createElement('canvas'); big.width = Math.round(W * SS); big.height = Math.round(H * SS); const g = big.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, big.width, big.height); g.drawImage(img, 0, 0, big.width, big.height);
     const out = [];
     for (let p = 0; p < pages; p++) {
-      const c = document.createElement('canvas'); c.width = W * S; c.height = (short ? H : PH) * S; const cg = c.getContext('2d'); cg.fillStyle = '#fff'; cg.fillRect(0, 0, c.width, c.height);
+      const c = document.createElement('canvas'); c.width = Math.round(W * SS); c.height = Math.round((short ? H : PH) * SS); const cg = c.getContext('2d'); cg.fillStyle = '#fff'; cg.fillRect(0, 0, c.width, c.height);
       if (short) cg.drawImage(big, 0, 0);
       else if (k < 1) { const sc = PH / H, dw = big.width * sc; cg.drawImage(big, 0, 0, big.width, big.height, (c.width - dw) / 2, 0, dw, c.height); } // لم يكفِ أقصى ضغط: تصغير الصفحة كلها لتتسع في ورقة واحدة
-      else cg.drawImage(big, 0, p * PH * S, W * S, PH * S, 0, 0, W * S, PH * S);
-      const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('تعذّر إنشاء الصورة')), 'image/jpeg', 0.92));
+      else cg.drawImage(big, 0, Math.round(p * PH * SS), c.width, c.height, 0, 0, c.width, c.height);
+      const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('تعذّر إنشاء الصورة')), type, type === 'image/png' ? undefined : 0.92));
       out.push({ data: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height });
     }
     return out;
@@ -4113,9 +4118,9 @@ async function renderPages(data, clause, { trim = false } = {}) {
 async function invoicePdfBytes(data, clause) {
   return pdfFromJpegs(await renderPages(data, clause));
 }
-/** صور JPEG للفاتورة الكاملة (صورة لكل صفحة) للمشاركة. */
+/** صور PNG عالية الدقة للفاتورة الكاملة (صورة لكل صفحة) للمشاركة. */
 async function invoiceImages(data, clause) {
-  return (await renderPages(data, clause, { trim: true })).map(p => p.data);
+  return (await renderPages(data, clause, { trim: true, type: 'image/png' })).map(p => p.data);
 }
 /** نسخة PDF من الفاتورة الكاملة باسم العميل: في مجلد النسخ إن أمكن، وإلا تنزيل مباشر. */
 async function savePdfCopy(data, clause, folder) {
@@ -4177,7 +4182,7 @@ function invoiceMessage({ customer, invoice, totals, business }) {
 /** الفاتورة كاملة كنص (للإرسال المباشر عبر رابط واتساب عندما لا تدعم المنصة مشاركة الملفات). */
 function invoiceFullText({ customer, invoice, items, totals, business }) {
   const rows = (items || []).map((i, n) => {
-    const lines = i.lines && i.lines.length ? i.lines.map(l => [l.text, l.size].filter(x => x && x !== '—').join(' ')).join('، ') : [i.description, i.sizeText].filter(Boolean).join(' ');
+    const lines = i.lines && i.lines.length ? i.lines.map(l => [l.text, l.size].filter(x => x && x !== '-' && x !== '—').join(' ')).join('، ') : [i.description, i.sizeText].filter(Boolean).join(' ');
     const price = i.unitPricePiastres > 0 ? ` = ${formatEGP(i.qty * i.unitPricePiastres)}` : '';
     return `${n + 1}) ${lines} × ${i.qty}${price}`;
   });
@@ -4191,9 +4196,9 @@ const canShareFile = (file) => typeof navigator.canShare === 'function' && typeo
 
 /** يجهّز صور الفاتورة الكاملة مسبقاً (عملية بطيئة على الهاتف، لذلك تُنفَّذ قبل الضغط). */
 async function prepareInvoiceImages(data, clause) {
-  const jpegs = await invoiceImages(data, clause);
+  const pngs = await invoiceImages(data, clause);
   const base = `فاتورة ${safeName(data.customer?.name || 'عميل')}`;
-  return { images: jpegs.map((b, i) => new File([b], jpegs.length > 1 ? `${base} ${i + 1}.jpg` : `${base}.jpg`, { type: 'image/jpeg' })) };
+  return { images: pngs.map((b, i) => new File([b], pngs.length > 1 ? `${base} ${i + 1}.png` : `${base}.png`, { type: 'image/png' })) };
 }
 
 /** يحفظ الصور على الجهاز (حين لا تدعم المنصة مشاركة الملفات). */
@@ -4298,28 +4303,17 @@ async function renderInvoice(v, params) {
     } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waRefresh(false); }
   };
   waImg.b.onclick = onShare;
-  const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} — ${formatEGP(p.amountPiastres)} — ${p.method}` }),
+  const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} - ${formatEGP(p.amountPiastres)} - ${p.method}` }),
     el('a', { className: 'btn light', href: `#/print?id=${id}&doc=receipt&pay=${p.id}`, textContent: 'إيصال' }),
     el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = await promptDialog({ title: 'إلغاء دفعة بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الدفعة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الدفعة', danger: true }); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
-  // الأزرار الثلاثة الأهم ظاهرة وكبيرة، والباقي داخل «المزيد»
+  // أزرار الفاتورة الظاهرة: مشاركة، تحصيل، طباعة، تعديل
   const collectBtn = el('button', { className: 'btn prime', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) });
-  const menuItem = (href, text) => { const a = el('a', { className: 'menu-item', href, textContent: text }); a.setAttribute('role', 'menuitem'); return a; };
-  const menu = el('div', { className: 'more-menu', hidden: true }, menuItem(`#/print?id=${id}`, 'طباعة بالقوالب'), menuItem(`#/invoice/edit?id=${id}`, 'تعديل الفاتورة'));
-  menu.setAttribute('role', 'menu');
-  const moreBtn = el('button', { className: 'btn light more-btn', type: 'button', textContent: 'المزيد ▾' });
-  moreBtn.setAttribute('aria-haspopup', 'menu'); moreBtn.setAttribute('aria-expanded', 'false');
-  const more = el('div', { className: 'more' }, moreBtn, menu);
-  const setMenu = open => { menu.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open)); };
-  moreBtn.onclick = e => { e.stopPropagation(); setMenu(menu.hidden); };
-  menu.onclick = () => setMenu(false);
-  const outside = e => { if (!more.isConnected) { document.removeEventListener('click', outside); document.removeEventListener('keydown', esc); } else if (!more.contains(e.target)) setMenu(false); };
-  const esc = e => { if (e.key === 'Escape') setMenu(false); };
-  document.addEventListener('click', outside); document.addEventListener('keydown', esc);
+  const editBtn = el('a', { className: 'btn light', href: `#/invoice/edit?id=${id}`, textContent: 'تعديل الفاتورة' });
   v.append(
     el('div', { className: 'card no-print inv-top' },
-      el('div', { className: 'inv-line' }, el('a', { className: 'inv-cust', href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '—' }), el('span', { className: 'inv-date', textContent: formatDate(inv.invoiceDate) }),
+      el('div', { className: 'inv-line' }, el('a', { className: 'inv-cust', href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '-' }), el('span', { className: 'inv-date', textContent: formatDate(inv.invoiceDate) }),
         el('span', { className: 'chip ' + (t.remaining > 0 ? 'due' : 'ok'), textContent: t.remaining > 0 ? `المتبقي ${formatEGP(t.remaining)}` : 'مسددة بالكامل' })),
-      el('div', { className: 'inv-actions' }, waImg.b, collectBtn, printBtn, more)),
+      el('div', { className: 'inv-actions' }, waImg.b, collectBtn, printBtn, editBtn)),
     err, waStatus,
     el('details', { className: 'card no-print' }, el('summary', { textContent: `الدفعات (${active.length})` }), active.length ? payList : el('div', { className: 'empty', textContent: 'لا توجد دفعات.' })),
     viewToggle, holder);
@@ -4348,8 +4342,8 @@ async function renderArchive(v) {
     const s = normText(q.value), list = rows.filter(r => !s || normText(r.c.name).includes(s) || (r.c.phone || '').includes(s));
     info.textContent = s ? `النتائج: ${list.length} من ${rows.length} عميل مؤرشف` : `عدد العملاء في الأرشيف: ${rows.length}`;
     holder.replaceChildren(list.length ? el('table', {}, el('thead', {}, el('tr', {}, ...['العميل', 'الهاتف', 'عدد الفواتير', 'إجمالي التعاقدات', 'المدفوع', 'آخر دفعة', 'الحساب', ''].map(x => el('th', { textContent: x })))),
-      el('tbody', {}, ...list.map(r => el('tr', {}, el('td', {}, el('a', { href: `#/customer?id=${r.c.id}`, textContent: r.c.name })), el('td', { textContent: r.c.phone || '—' }), el('td', { textContent: String(r.n) }), el('td', { textContent: formatEGP(r.net) }), el('td', { textContent: formatEGP(r.paid) }),
-        el('td', { textContent: r.last ? formatDate(r.last) : '—' }), el('td', {}, el('span', { className: 'chip ok', textContent: r.balance < 0 ? balText(r.balance) : 'مسدَّد بالكامل' })),
+      el('tbody', {}, ...list.map(r => el('tr', {}, el('td', {}, el('a', { href: `#/customer?id=${r.c.id}`, textContent: r.c.name })), el('td', { textContent: r.c.phone || '-' }), el('td', { textContent: String(r.n) }), el('td', { textContent: formatEGP(r.net) }), el('td', { textContent: formatEGP(r.paid) }),
+        el('td', { textContent: r.last ? formatDate(r.last) : '-' }), el('td', {}, el('span', { className: 'chip ok', textContent: r.balance < 0 ? balText(r.balance) : 'مسدَّد بالكامل' })),
         el('td', {}, el('div', { className: 'acts' }, el('a', { className: 'btn', href: `#/customer?id=${r.c.id}`, textContent: 'فتح الحساب' }), el('a', { className: 'btn light', href: `#/invoices/new?customer=${r.c.id}`, textContent: 'فاتورة جديدة' })))))))
       : el('div', { className: 'empty', textContent: rows.length ? 'لا توجد نتائج مطابقة للبحث.' : 'لا يوجد عملاء مسدَّدون بالكامل بعد.' }));
   };
@@ -4523,7 +4517,7 @@ function standard(kind) {
 function receipt() {
   const els = hdr('إيصال قبض').filter(e => !['رقم المستند'].includes(e.name));
   els.forEach(e => { if (e.name === 'اسم العميل' || e.name === 'هاتف العميل' || e.name === 'التاريخ' || e.name === 'شريط البيانات' || e.name === 'حد الشريط') e.visible = false; });
-  els.push(newElement('text', { name: 'نص الإيصال', x: 10, y: 57, w: 190, h: 40, props: { text: 'استلمنا من السيد / {customer.name}\nمبلغاً وقدره: {pay.amount}  ({pay.words})\nبتاريخ: {pay.date}      طريقة الدفع: {pay.method}\nعن فاتورة بإجمالي {money.net} — المتبقي بعد هذه الدفعة: {money.remaining}' }, style: { fs: 13, lh: 2, color: '@navy', bw: 0.3, bc: '@goldLight', pad: 3, br: 2, bg: '@bgLight' } }));
+  els.push(newElement('text', { name: 'نص الإيصال', x: 10, y: 57, w: 190, h: 40, props: { text: 'استلمنا من السيد / {customer.name}\nمبلغاً وقدره: {pay.amount}  ({pay.words})\nبتاريخ: {pay.date}      طريقة الدفع: {pay.method}\nعن فاتورة بإجمالي {money.net} - المتبقي بعد هذه الدفعة: {money.remaining}' }, style: { fs: 13, lh: 2, color: '@navy', bw: 0.3, bc: '@goldLight', pad: 3, br: 2, bg: '@bgLight' } }));
   els.push(newElement('signature', { name: 'توقيع المستلم', x: 150, y: 106, w: 50, h: 18, props: { label: 'توقيع المستلم', kind: 'line' } }), newElement('signature', { name: 'ختم المعرض', x: 90, y: 106, w: 50, h: 18, props: { label: 'ختم المعرض', kind: 'stamp' } }));
   els.push(newElement('line', { name: 'خط التذييل', x: 10, y: 130, w: 190, h: 0.5, page: 'last' }), newElement('field', { name: 'هاتف التذييل', x: 112, y: 133, w: 88, h: 6, page: 'last', props: { field: 'biz.phone', label: 'للتواصل: ' }, style: { fs: 9, color: '@navy', bold: true } }), newElement('field', { name: 'رسالة ختامية', x: 10, y: 133, w: 100, h: 6, page: 'last', props: { field: 'biz.footer', label: '' }, style: { fs: 8.5, color: '@goldDark', align: 'left' } }));
   return finish('receipt', 'إيصال قبض', 'tpl-receipt', 'receipt', { id: 'A5', w: 210, h: 148, orientation: 'landscape' }, els);
@@ -4798,7 +4792,7 @@ function itemCols(e, ctx) {
 function makeUnits(e, ctx, env) {
   return ctx.items.map((i, idx) => {
     const hasLines = i.lines && i.lines.length;
-    const fallback = [{ text: i.description || '', size: i.sizeText || '—' }];
+    const fallback = [{ text: i.description || '', size: i.sizeText || '-' }];
     const base = hasLines ? i.lines.map(l => ({ text: l.text, size: l.size || '' })) : fallback;
     if (i.notes) base.push({ text: `ملاحظات: ${i.notes}`, size: '' });
     const lines = base.map(l => ({ text: l.text, size: env.sizeUnit === 'm' ? toMeters(l.size) : l.size }));
@@ -4818,8 +4812,8 @@ function firstRowText(c, u) {
     case 'no': return String(u.idx + 1);
     case 'cat': return i.category || '';
     case 'qty': return String(i.qty);
-    case 'price': return priced ? formatEGP(i.unitPricePiastres) : '—';
-    default: return priced ? formatEGP(lineTotal(i)) : '—';
+    case 'price': return priced ? formatEGP(i.unitPricePiastres) : '-';
+    default: return priced ? formatEGP(lineTotal(i)) : '-';
   }
 }
 
@@ -4843,7 +4837,7 @@ function fillerBody(cols, leftover, st) {
   return el('tbody', {}, el('tr', {}, ...cols.map(() => cell(css, ''))));
 }
 
-/** view: { scale, grow:[مم لكل صنف], leftover, grid } — بلا view يُبنى الجدول بحجمه الطبيعي. */
+/** view: { scale, grow:[مم لكل صنف], leftover, grid } - بلا view يُبنى الجدول بحجمه الطبيعي. */
 function itemsTable(e, ctx, env, units, view = {}) {
   const th = env.th, cols = itemCols(e, ctx), s = view.scale || 1, fs = e.style.fs * env.scale * s;
   const bd = col(th, '@goldLight'), gold = col(th, '@gold');
@@ -5130,13 +5124,13 @@ function paymentsNode(e, ctx, env) {
   const box = el('div', { style: 'width:100%;' }); if (e.props.title) box.append(el('div', { textContent: e.props.title, style: `font-weight:700;color:${col(th, '@navy')};margin-bottom:1mm;` }));
   const t = el('table', { style: `width:100%;border-collapse:collapse;table-layout:fixed;direction:rtl;font-size:${fs}pt;` });
   t.append(el('colgroup', {}, ...cols.map(c => el('col', { style: `width:${c.w / sum * 100}%` }))), el('thead', {}, el('tr', {}, ...cols.map(c => el('th', { textContent: c.l, style: `background-color:${col(th, '@navy')};color:${col(th, '@gold')};padding:1.2mm;text-align:center;font-weight:700;` })))));
-  const val = (p, k) => k === 'date' ? formatDate(p.paidAt) : k === 'amount' ? formatEGP(p.amountPiastres) : k === 'method' ? (p.method || '') : k === 'receipt' ? (p.receiptNo || '—') : (p.notes || '—');
+  const val = (p, k) => k === 'date' ? formatDate(p.paidAt) : k === 'amount' ? formatEGP(p.amountPiastres) : k === 'method' ? (p.method || '') : k === 'receipt' ? (p.receiptNo || '-') : (p.notes || '-');
   t.append(el('tbody', {}, ...ctx.payments.map(p => el('tr', {}, ...cols.map(c => cell(`padding:1mm 1.5mm;text-align:center;border-bottom:0.15mm solid ${col(th, '@goldLight')};`, val(p, c.k)))))));
   box.append(t); return box;
 }
 function termsNode(e, ctx, env) {
   const th = env.th, p = e.props, secs = p.sections.map(k => [k, (TERM_SECTIONS.find(s => s[0] === k) || [0, k])[1], k === 'clause' ? ctx.clause : (ctx.biz.terms || {})[k]]).filter(s => String(s[2] || '').trim());
-  if (!secs.length) return env.design ? el('div', { textContent: 'لا توجد شروط مكتوبة — أضفها من «بيانات المعرض والشروط»', style: 'opacity:.55' }) : null;
+  if (!secs.length) return env.design ? el('div', { textContent: 'لا توجد شروط مكتوبة - أضفها من «بيانات المعرض والشروط»', style: 'opacity:.55' }) : null;
   const box = el('div', { style: 'width:100%;' }); if (p.title) box.append(el('div', { textContent: p.title, style: `font-weight:700;color:${col(th, '@navy')};margin-bottom:0.8mm;` }));
   for (const [k, l, txt] of secs) box.append(el('div', { style: 'margin-bottom:0.6mm;white-space:pre-wrap;' }, ...(k === 'clause' ? [] : [el('b', { textContent: l + ': ' })]), String(txt)));
   return box;
@@ -5155,7 +5149,7 @@ function contentFor(e, ctx, env, page) {
     case 'text': { const t = fillTokens(p.text, ctx); return !t.trim() && !env.design ? null : el('div', { textContent: t, style: 'white-space:pre-wrap;width:100%;' }); }
     case 'field': {
       const v = resolveField(ctx, p.field); if (!v && !env.design) return null;
-      return el('div', { style: 'width:100%;white-space:pre-wrap;' }, ...(p.label ? [el('span', { textContent: p.label, style: `color:${col(th, '@muted')};font-weight:400;` })] : []), el('span', { textContent: v || '—', style: `font-weight:${p.label || e.style.bold ? 700 : 400};${p.label ? `color:${col(th, '@navy')};` : ''}unicode-bidi:isolate;` }));
+      return el('div', { style: 'width:100%;white-space:pre-wrap;' }, ...(p.label ? [el('span', { textContent: p.label, style: `color:${col(th, '@muted')};font-weight:400;` })] : []), el('span', { textContent: v || '-', style: `font-weight:${p.label || e.style.bold ? 700 : 400};${p.label ? `color:${col(th, '@navy')};` : ''}unicode-bidi:isolate;` }));
     }
     case 'logo': { if (!LOGO_DATA) return null; const side = Math.min(e.w, e.h); return el('img', { src: LOGO_DATA, alt: 'شعار المعرض', style: `display:block;margin:auto;width:${side}mm;height:${side}mm;object-fit:${p.circle ? 'cover' : 'contain'};${p.circle ? 'clip-path:circle(44.5% at 49.5% 50.5%);' : ''}` }); }
     case 'image': return p.src ? el('img', { src: p.src, style: 'display:block;width:100%;height:100%;object-fit:contain;' }) : (env.design ? el('div', { textContent: 'صورة (ارفعها من الخصائص)', style: 'opacity:.5;margin:auto;font-size:8pt' }) : null);
@@ -5264,7 +5258,7 @@ function bbox(els) {
   const x1 = Math.min(...els.map(e => e.x)), y1 = Math.min(...els.map(e => e.y)), x2 = Math.max(...els.map(e => e.x + e.w)), y2 = Math.max(...els.map(e => e.y + e.h));
   return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 }
-/** محاذاة: left|hcenter|right|top|vmiddle|bottom — إلى حدود التحديد، أو إلى الصفحة إذا كان العنصر وحيداً */
+/** محاذاة: left|hcenter|right|top|vmiddle|bottom - إلى حدود التحديد، أو إلى الصفحة إذا كان العنصر وحيداً */
 function alignElements(els, mode, page) {
   const box = els.length === 1 ? { x: 0, y: 0, w: page.w, h: page.h } : bbox(els);
   for (const e of els) {
@@ -5287,7 +5281,7 @@ function distribute(els, axis) {
   return true;
 }
 function sameSize(els, dim) { if (els.length < 2) return; const ref = els[0]; els.forEach(e => { e[dim] = ref[dim]; }); }
-/** ترتيب الطبقات: front|back|up|down — يعيد ترقيم z بأعداد صحيحة متتالية */
+/** ترتيب الطبقات: front|back|up|down - يعيد ترقيم z بأعداد صحيحة متتالية */
 function reorder(all, ids, mode) {
   const sorted = [...all].sort((a, b) => a.z - b.z), sel = new Set(ids);
   if (mode === 'front') sorted.sort((a, b) => (sel.has(a.id) - sel.has(b.id)) || a.z - b.z);
@@ -5360,14 +5354,14 @@ function calibrationPage(paper) {
   for (const [cx, cy] of [[10, 10], [W - 10, 10], [10, H - 10], [W - 10, H - 10]]) { add('line', { x1: cx - 6, y1: cy, x2: cx + 6, y2: cy, stroke: '#000', 'stroke-width': 0.35 }); add('line', { x1: cx, y1: cy - 6, x2: cx, y2: cy + 6, stroke: '#000', 'stroke-width': 0.35 }); add('circle', { cx, cy, r: 2.5, fill: 'none', stroke: '#000', 'stroke-width': 0.35 }); }
   const bx = (W - 50) / 2, by = Math.max(20, (H - 50) / 2); add('rect', { x: bx, y: by, width: 50, height: 50, fill: 'none', stroke: '#b00020', 'stroke-width': 0.5 });
   add('text', { x: W / 2, y: by + 26, 'font-size': 4, fill: '#b00020', 'text-anchor': 'middle', 'font-family': 'Tahoma' }, 'مربع 50 × 50 مم');
-  add('text', { x: W / 2, y: 18, 'font-size': 4.2, fill: '#000', 'text-anchor': 'middle', 'font-family': 'Tahoma', 'font-weight': 'bold' }, `صفحة المعايرة — ${W} × ${paper.h || 'تلقائي'} مم — الأرقام بالسنتيمتر`);
+  add('text', { x: W / 2, y: 18, 'font-size': 4.2, fill: '#000', 'text-anchor': 'middle', 'font-family': 'Tahoma', 'font-weight': 'bold' }, `صفحة المعايرة - ${W} × ${paper.h || 'تلقائي'} مم - الأرقام بالسنتيمتر`);
   const page = el('div', { className: 'pp-page', style: `position:relative;width:${W}mm;height:${H}mm;background:#fff;overflow:hidden;` }, s); page.style.setProperty('--ph', H + 'mm'); return page;
 }
 /** بيانات تجريبية بنفس شكل بيانات الفاتورة الفعلية */
 function sampleDoc() {
   const today = new Date().toISOString().slice(0, 10), items = [
-    { category: 'نوم', qty: 1, unitPricePiastres: 15000000, lines: [['الاستايل: مودرن', ''], ['دولاب (ضلفة)', '60 × 200 سم'], ['سرير (ميكانيزم)', '—'], ['تسريحة', '—'], ['كومودينو × 1', '—'], ['بانكيت', '—']].map(([text, size]) => ({ text, size })) },
-    { category: 'أطفال', qty: 1, unitPricePiastres: 0, lines: [['الاستايل: مودرن', ''], ['دولاب (ضلفة)', '—'], ['سرير (سحارة)', '—'], ['تسريحة', '—']].map(([text, size]) => ({ text, size })) },
+    { category: 'نوم', qty: 1, unitPricePiastres: 15000000, lines: [['الاستايل: مودرن', ''], ['دولاب (ضلفة)', '60 × 200 سم'], ['سرير (ميكانيزم)', '-'], ['تسريحة', '-'], ['كومودينو × 1', '-'], ['بانكيت', '-']].map(([text, size]) => ({ text, size })) },
+    { category: 'أطفال', qty: 1, unitPricePiastres: 0, lines: [['الاستايل: مودرن', ''], ['دولاب (ضلفة)', '-'], ['سرير (سحارة)', '-'], ['تسريحة', '-']].map(([text, size]) => ({ text, size })) },
   ];
   return { customer: { name: 'حاتم أشرف', phone: '01111111111', address: 'الأقصر' }, invoice: { id: 'sample', invoiceDate: today, netContractPiastres: 15000000 }, items, payments: [{ status: 'active', amountPiastres: 5000000, paidAt: today, method: 'نقدي', notes: 'عربون', receiptNo: '1' }] };
 }
@@ -5416,7 +5410,7 @@ async function renderPrint(v, params) {
   const pickProf = () => { if (!profiles.some(p => p.id === st.profId)) st.profId = (profiles.find(p => p.id === defaults[st.doc]?.profileId) || profiles[0])?.id || ''; };
   pickTpl(); pickProf();
   let doc = null, tpl = null, bg = null; const stage = el('div', { className: 'pv-stage' }), info = el('div', { className: 'pv-hint', style: 'margin-bottom:10px' }), warn = el('div', { className: 'err' });
-  const copies = el('input', { type: 'number', min: 1, max: 99, value: 1, style: 'width:80px' }), range = el('input', { placeholder: 'الكل — مثال: 1,3-4', style: 'width:150px' });
+  const copies = el('input', { type: 'number', min: 1, max: 99, value: 1, style: 'width:80px' }), range = el('input', { placeholder: 'الكل - مثال: 1,3-4', style: 'width:150px' });
   const profile = () => profiles.find(p => p.id === st.profId);
   async function build() {
     warn.textContent = ''; tpl = templates.find(t => t.id === st.tplId); if (!tpl) { stage.replaceChildren(el('div', { className: 'empty', textContent: 'لا يوجد قالب لهذا النوع من المستندات. أنشئ واحداً من «قوالب الطباعة».' })); doc = null; return; }
@@ -5427,7 +5421,7 @@ async function renderPrint(v, params) {
       doc = renderDocument(tpl, ctx, { calib: cal, fontScale: pr?.fontScale || 100, bgData: bg, showBg: st.showBg && !!bg });
       if (st.doc === 'receipt' && !pay) warn.textContent = 'اختر الدفعة المطلوب طباعة إيصالها (لا توجد دفعات نشطة).';
       const m = pr?.margins || {}, W = doc.paper.w, H = doc.paper.h, bad = tpl.elements.filter(e => e.visible && e.type !== 'line' && e.type !== 'rect' && (e.x < (m.left || 0) || e.x + e.w > W - (m.right || 0) || e.y < (m.top || 0) || e.y + e.h > H - (m.bottom || 0))).length;
-      info.textContent = `${doc.count} صفحة — الورق ${doc.paper.w} × ${round(doc.paper.h, 1)} مم — الطباعة بحجم 100% بلا تحجيم.` + (bad ? ` تنبيه: ${bad} عنصر داخل هامش الطابعة غير القابل للطباعة.` : '');
+      info.textContent = `${doc.count} صفحة - الورق ${doc.paper.w} × ${round(doc.paper.h, 1)} مم - الطباعة بحجم 100% بلا تحجيم.` + (bad ? ` تنبيه: ${bad} عنصر داخل هامش الطابعة غير القابل للطباعة.` : '');
       st.pageNo = clamp(st.pageNo, 1, doc.count); const shown = st.one ? [doc.pages[st.pageNo - 1]] : doc.pages;
       stage.replaceChildren(...shown.map(p => scaledSheet(p, st.zoom, doc.paper)));
     } catch (e) { doc = null; stage.replaceChildren(el('div', { className: 'err', textContent: e.message })); }
@@ -5438,9 +5432,9 @@ async function renderPrint(v, params) {
   function draw() {
     const tpls = templates.filter(t => t.docType === st.doc);
     tools.replaceChildren(fld('نوع المستند', sel(DOC_TYPES, st.doc, x => { st.doc = x; st.tplId = ''; pickTpl(); const d = defaults[x]; if (d?.profileId && profiles.some(p => p.id === d.profileId)) st.profId = d.profileId; rebuild(); })),
-      fld('القالب', sel(tpls.length ? tpls.map(t => [t.id, t.name]) : [['', '— لا قوالب —']], st.tplId, x => { st.tplId = x; build(); })), fld('الطابعة', sel(profiles.map(p => [p.id, p.name]), st.profId, x => { st.profId = x; copies.value = profile()?.copies || 1; build(); })),
-      ...(st.doc === 'receipt' ? [fld('الدفعة', sel(active.length ? active.map(p => [p.id, `${formatDate(p.paidAt)} — ${p.amountPiastres / 100}`]) : [['', '—']], st.pay, x => { st.pay = x; build(); }))] : []),
-      fld('نسخة البيانات', sel([['cur', 'الحالية'], ...snaps.map(s => [s.id, `نسخة ${s.version} — ${s.printedAt.slice(0, 10)}`])], st.ver, x => { st.ver = x; build(); })),
+      fld('القالب', sel(tpls.length ? tpls.map(t => [t.id, t.name]) : [['', '- لا قوالب -']], st.tplId, x => { st.tplId = x; build(); })), fld('الطابعة', sel(profiles.map(p => [p.id, p.name]), st.profId, x => { st.profId = x; copies.value = profile()?.copies || 1; build(); })),
+      ...(st.doc === 'receipt' ? [fld('الدفعة', sel(active.length ? active.map(p => [p.id, `${formatDate(p.paidAt)} - ${p.amountPiastres / 100}`]) : [['', '-']], st.pay, x => { st.pay = x; build(); }))] : []),
+      fld('نسخة البيانات', sel([['cur', 'الحالية'], ...snaps.map(s => [s.id, `نسخة ${s.version} - ${s.printedAt.slice(0, 10)}`])], st.ver, x => { st.ver = x; build(); })),
       fld('عدد النسخ', copies), fld('الصفحات', range));
   }
   const modeBar = el('div', { className: 'pv-tools' },
@@ -5458,7 +5452,7 @@ async function renderPrint(v, params) {
     el('button', { className: 'btn light', type: 'button', textContent: 'حفظ القالب والطابعة كافتراضي لهذا المستند', onclick: async () => { defaults[st.doc] = { templateId: st.tplId, profileId: st.profId }; await savePrintDefaults(defaults); toast('تم حفظ الإعداد الافتراضي'); } }),
     el('button', { className: 'btn light', type: 'button', textContent: 'طباعة صفحة معايرة', onclick: () => { try { const w = doc?.paper.w || 210, h = doc?.paper.h || 297; printPages([calibrationPage({ w, h })], { w, h }, { title: 'صفحة معايرة' }); } catch (e) { warn.textContent = e.message; } } }),
     el('a', { className: 'btn light', href: `#/invoice?id=${id}`, textContent: 'رجوع للفاتورة' }));
-  v.replaceChildren(el('div', { className: 'card no-print' }, el('h3', { textContent: `طباعة — ${customer?.name || ''}` }), tools, act, warn), el('div', { className: 'card no-print' }, info, modeBar, stage));
+  v.replaceChildren(el('div', { className: 'card no-print' }, el('h3', { textContent: `طباعة - ${customer?.name || ''}` }), tools, act, warn), el('div', { className: 'card no-print' }, info, modeBar, stage));
   copies.value = profile()?.copies || 1; draw(); await build();
 }
 
@@ -5702,7 +5696,7 @@ function cropEditor(init, onChange) {
   };
   bind(box, 'move'); handles.forEach((h, i) => bind(h, ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'][i]));
   draw();
-  const cap = el('div', { className: 'crop-cap', textContent: `A4 — ${cm(PAGE_W)} × ${cm(PAGE_H)} سم` });
+  const cap = el('div', { className: 'crop-cap', textContent: `A4 - ${cm(PAGE_W)} × ${cm(PAGE_H)} سم` });
   return { root: el('div', { className: 'crop-col' }, page, cap), set: m => { b = fitBox(boxFromMargins(m)); draw(); } };
 }
 
@@ -6103,7 +6097,7 @@ function entryForm(categories, error) {
   const category = el('input', { placeholder: 'بند المصروف (خامات، بنزين...)', required: true });
   category.setAttribute('list', 'expense-categories');
   const choices = WORKSHOPS.map((w) => el('option', { value: w.id, textContent: w.name }));
-  const workshop = el('select', { required: true }, el('option', { value: '', textContent: '— اختر الورشة —' }), ...choices);
+  const workshop = el('select', { required: true }, el('option', { value: '', textContent: '- اختر الورشة -' }), ...choices);
   const amount = el('input', { placeholder: 'المبلغ بالجنيه', inputMode: 'decimal', required: true });
   const notes = el('input', { placeholder: 'ملاحظات (اختياري)' });
   const form = el('form', { className: 'row', onsubmit: async (event) => {
@@ -6145,7 +6139,7 @@ function monthFile({ ym, rows, business, error }) {
   const body = rows.length
     ? table(['م', 'التاريخ', 'البند', 'خاص بـ', 'ملاحظات', 'المبلغ', ''],
       rows.map((e, i) => [
-        i + 1, formatDate(e.date), e.category, chip(e.workshop), e.notes || '—', formatEGP(e.amountPiastres), actions(e),
+        i + 1, formatDate(e.date), e.category, chip(e.workshop), e.notes || '-', formatEGP(e.amountPiastres), actions(e),
       ]))
     : el('div', { className: 'empty', textContent: 'لا توجد مصروفات في هذا الشهر.' });
   return el('div', { className: 'card' }, el('h3', { textContent: `ملف مصروفات شهر ${monthLabel(ym)}` }),
@@ -6313,7 +6307,7 @@ const rowDelete = (merchant, mine) => button('حذف', async () => {
 function merchantsList({ merchants, invoices }) {
   const rows = merchants.map((m) => {
     const mine = invoices.filter((i) => i.merchantId === m.id), a = merchantAccount(mine);
-    return [m.name, m.phone || '—', a.count, formatEGP(a.total), formatEGP(a.paid), formatEGP(a.remaining),
+    return [m.name, m.phone || '-', a.count, formatEGP(a.total), formatEGP(a.paid), formatEGP(a.remaining),
       el('span', { className: 'actions' }, link(`#/merchants?m=${m.id}`, 'فتح الملف'), rowDelete(m, mine))];
   });
   const empty = el('div', { className: 'empty', textContent: 'لم تُضف تجاراً بعد.' });
@@ -6381,7 +6375,7 @@ function merchantFile(merchant, invoices, merchants) {
   return [
     el('div', { className: 'card inv-bar' },
       el('div', { className: 'inv-info' }, el('h2', { className: 'pname', textContent: merchant.name }),
-        el('span', { className: 'pal-sub', textContent: `${merchant.phone || ''}  —  ${formatDate(merchant.createdAt)}` })),
+        el('span', { className: 'pal-sub', textContent: `${merchant.phone || ''}  -  ${formatDate(merchant.createdAt)}` })),
       el('div', { className: 'actions' }, link(`#/merchants?m=${merchant.id}&new=1`, 'فاتورة جديدة', 'btn'),
         button('تعديل البيانات', () => { edit.hidden = !edit.hidden; }, 'btn light'), link('#/merchants', 'كل التجار', 'btn light'),
         dropMerchantButton(merchant, mine))),
@@ -7466,7 +7460,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = '2dc984ac441b';
+const BUILD_ID = 'f0c508ca79ca';
 
 return {BUILD_ID};
 })();
@@ -7494,7 +7488,7 @@ const isBusy = () => isModalOpen() || !!document.querySelector('#view input:not(
 function showBar() {
   if (bar) return;
   bar = Object.assign(document.createElement('div'), {
-    className: 'update-bar no-print', textContent: 'يتوفر تحديث جديد للنظام — سيُطبَّق تلقائياً عند انتقالك لشاشة أخرى.',
+    className: 'update-bar no-print', textContent: 'يتوفر تحديث جديد للنظام - سيُطبَّق تلقائياً عند انتقالك لشاشة أخرى.',
   });
   document.body.append(bar);
 }

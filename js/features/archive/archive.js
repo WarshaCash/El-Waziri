@@ -20,7 +20,7 @@ export async function getBackupFolder(ask) {
   return null;
 }
 /** يعرض الفاتورة الكاملة خارج الشاشة ويحوّلها إلى صفحات JPEG (A4). */
-async function renderPages(data, clause, { trim = false } = {}) {
+async function renderPages(data, clause, { trim = false, type = 'image/jpeg' } = {}) {
   const node = sheet(data, clause, { ...(await getLayout()), mode: 'full', noZoom: true }); node.classList.add('pdf'); const k = Number(node.dataset.fitScale || 1);
   const host = el('div', { style: `position:fixed;left:-12000px;top:0;width:${W}px;background:#fff` }, node); document.body.append(host);
   try {
@@ -35,14 +35,16 @@ async function renderPages(data, clause, { trim = false } = {}) {
     clone.querySelectorAll('img.logo').forEach(i => { if (LOGO_DATA) i.setAttribute('src', LOGO_DATA); else i.remove(); });
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject x="0" y="0" width="${W}" height="${H}">${new XMLSerializer().serializeToString(clone)}</foreignObject></svg>`;
     const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('تعذّر تحويل الفاتورة إلى صورة')); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
-    const big = document.createElement('canvas'); big.width = W * S; big.height = H * S; const g = big.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, big.width, big.height); g.drawImage(img, 0, 0, big.width, big.height);
+    // PNG للمشاركة: دقة ×3 (≈2380 بكسل عرضاً) بشرط ألا يتجاوز الكانفس 16 مليون بكسل (حد الهواتف)
+    const SS = type === 'image/png' ? Math.min(3, Math.sqrt(16e6 / (W * H))) : S;
+    const big = document.createElement('canvas'); big.width = Math.round(W * SS); big.height = Math.round(H * SS); const g = big.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, big.width, big.height); g.drawImage(img, 0, 0, big.width, big.height);
     const out = [];
     for (let p = 0; p < pages; p++) {
-      const c = document.createElement('canvas'); c.width = W * S; c.height = (short ? H : PH) * S; const cg = c.getContext('2d'); cg.fillStyle = '#fff'; cg.fillRect(0, 0, c.width, c.height);
+      const c = document.createElement('canvas'); c.width = Math.round(W * SS); c.height = Math.round((short ? H : PH) * SS); const cg = c.getContext('2d'); cg.fillStyle = '#fff'; cg.fillRect(0, 0, c.width, c.height);
       if (short) cg.drawImage(big, 0, 0);
       else if (k < 1) { const sc = PH / H, dw = big.width * sc; cg.drawImage(big, 0, 0, big.width, big.height, (c.width - dw) / 2, 0, dw, c.height); } // لم يكفِ أقصى ضغط: تصغير الصفحة كلها لتتسع في ورقة واحدة
-      else cg.drawImage(big, 0, p * PH * S, W * S, PH * S, 0, 0, W * S, PH * S);
-      const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('تعذّر إنشاء الصورة')), 'image/jpeg', 0.92));
+      else cg.drawImage(big, 0, Math.round(p * PH * SS), c.width, c.height, 0, 0, c.width, c.height);
+      const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('تعذّر إنشاء الصورة')), type, type === 'image/png' ? undefined : 0.92));
       out.push({ data: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height });
     }
     return out;
@@ -52,9 +54,9 @@ async function renderPages(data, clause, { trim = false } = {}) {
 export async function invoicePdfBytes(data, clause) {
   return pdfFromJpegs(await renderPages(data, clause));
 }
-/** صور JPEG للفاتورة الكاملة (صورة لكل صفحة) للمشاركة. */
+/** صور PNG عالية الدقة للفاتورة الكاملة (صورة لكل صفحة) للمشاركة. */
 export async function invoiceImages(data, clause) {
-  return (await renderPages(data, clause, { trim: true })).map(p => p.data);
+  return (await renderPages(data, clause, { trim: true, type: 'image/png' })).map(p => p.data);
 }
 /** نسخة PDF من الفاتورة الكاملة باسم العميل: في مجلد النسخ إن أمكن، وإلا تنزيل مباشر. */
 export async function savePdfCopy(data, clause, folder) {

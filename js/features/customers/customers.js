@@ -29,7 +29,7 @@ export async function renderCustomers(v, params) {
   const draw = () => {
     const q = normText(search.value), rows = all.filter(c => !q || normText(c.name).includes(q) || (c.phone || '').includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
     info.textContent = `عدد العملاء: ${rows.length}${q ? ` من ${all.length}` : ''}`;
-    body.replaceChildren(...rows.map(c => el('tr', {}, el('td', {}, el('a', { href: `#/customer?id=${c.id}`, textContent: c.name })), el('td', { textContent: c.phone || '—' }), el('td', {}, el('div', { className: 'acts' },
+    body.replaceChildren(...rows.map(c => el('tr', {}, el('td', {}, el('a', { href: `#/customer?id=${c.id}`, textContent: c.name })), el('td', { textContent: c.phone || '-' }), el('td', {}, el('div', { className: 'acts' },
       el('button', { className: 'btn', type: 'button', textContent: 'تعديل', onclick: () => setMode(c) }),
       el('button', { className: 'btn', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(c.id) }),
       el('button', { className: 'btn danger', type: 'button', textContent: 'حذف', onclick: async () => {

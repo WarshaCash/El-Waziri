@@ -7,7 +7,7 @@ function bbox(els) {
   const x1 = Math.min(...els.map(e => e.x)), y1 = Math.min(...els.map(e => e.y)), x2 = Math.max(...els.map(e => e.x + e.w)), y2 = Math.max(...els.map(e => e.y + e.h));
   return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 }
-/** محاذاة: left|hcenter|right|top|vmiddle|bottom — إلى حدود التحديد، أو إلى الصفحة إذا كان العنصر وحيداً */
+/** محاذاة: left|hcenter|right|top|vmiddle|bottom - إلى حدود التحديد، أو إلى الصفحة إذا كان العنصر وحيداً */
 export function alignElements(els, mode, page) {
   const box = els.length === 1 ? { x: 0, y: 0, w: page.w, h: page.h } : bbox(els);
   for (const e of els) {
@@ -30,7 +30,7 @@ export function distribute(els, axis) {
   return true;
 }
 export function sameSize(els, dim) { if (els.length < 2) return; const ref = els[0]; els.forEach(e => { e[dim] = ref[dim]; }); }
-/** ترتيب الطبقات: front|back|up|down — يعيد ترقيم z بأعداد صحيحة متتالية */
+/** ترتيب الطبقات: front|back|up|down - يعيد ترقيم z بأعداد صحيحة متتالية */
 export function reorder(all, ids, mode) {
   const sorted = [...all].sort((a, b) => a.z - b.z), sel = new Set(ids);
   if (mode === 'front') sorted.sort((a, b) => (sel.has(a.id) - sel.has(b.id)) || a.z - b.z);

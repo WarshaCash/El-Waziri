@@ -48,13 +48,13 @@ function paymentsNode(e, ctx, env) {
   const box = el('div', { style: 'width:100%;' }); if (e.props.title) box.append(el('div', { textContent: e.props.title, style: `font-weight:700;color:${col(th, '@navy')};margin-bottom:1mm;` }));
   const t = el('table', { style: `width:100%;border-collapse:collapse;table-layout:fixed;direction:rtl;font-size:${fs}pt;` });
   t.append(el('colgroup', {}, ...cols.map(c => el('col', { style: `width:${c.w / sum * 100}%` }))), el('thead', {}, el('tr', {}, ...cols.map(c => el('th', { textContent: c.l, style: `background-color:${col(th, '@navy')};color:${col(th, '@gold')};padding:1.2mm;text-align:center;font-weight:700;` })))));
-  const val = (p, k) => k === 'date' ? formatDate(p.paidAt) : k === 'amount' ? formatEGP(p.amountPiastres) : k === 'method' ? (p.method || '') : k === 'receipt' ? (p.receiptNo || '—') : (p.notes || '—');
+  const val = (p, k) => k === 'date' ? formatDate(p.paidAt) : k === 'amount' ? formatEGP(p.amountPiastres) : k === 'method' ? (p.method || '') : k === 'receipt' ? (p.receiptNo || '-') : (p.notes || '-');
   t.append(el('tbody', {}, ...ctx.payments.map(p => el('tr', {}, ...cols.map(c => cell(`padding:1mm 1.5mm;text-align:center;border-bottom:0.15mm solid ${col(th, '@goldLight')};`, val(p, c.k)))))));
   box.append(t); return box;
 }
 function termsNode(e, ctx, env) {
   const th = env.th, p = e.props, secs = p.sections.map(k => [k, (TERM_SECTIONS.find(s => s[0] === k) || [0, k])[1], k === 'clause' ? ctx.clause : (ctx.biz.terms || {})[k]]).filter(s => String(s[2] || '').trim());
-  if (!secs.length) return env.design ? el('div', { textContent: 'لا توجد شروط مكتوبة — أضفها من «بيانات المعرض والشروط»', style: 'opacity:.55' }) : null;
+  if (!secs.length) return env.design ? el('div', { textContent: 'لا توجد شروط مكتوبة - أضفها من «بيانات المعرض والشروط»', style: 'opacity:.55' }) : null;
   const box = el('div', { style: 'width:100%;' }); if (p.title) box.append(el('div', { textContent: p.title, style: `font-weight:700;color:${col(th, '@navy')};margin-bottom:0.8mm;` }));
   for (const [k, l, txt] of secs) box.append(el('div', { style: 'margin-bottom:0.6mm;white-space:pre-wrap;' }, ...(k === 'clause' ? [] : [el('b', { textContent: l + ': ' })]), String(txt)));
   return box;
@@ -73,7 +73,7 @@ function contentFor(e, ctx, env, page) {
     case 'text': { const t = fillTokens(p.text, ctx); return !t.trim() && !env.design ? null : el('div', { textContent: t, style: 'white-space:pre-wrap;width:100%;' }); }
     case 'field': {
       const v = resolveField(ctx, p.field); if (!v && !env.design) return null;
-      return el('div', { style: 'width:100%;white-space:pre-wrap;' }, ...(p.label ? [el('span', { textContent: p.label, style: `color:${col(th, '@muted')};font-weight:400;` })] : []), el('span', { textContent: v || '—', style: `font-weight:${p.label || e.style.bold ? 700 : 400};${p.label ? `color:${col(th, '@navy')};` : ''}unicode-bidi:isolate;` }));
+      return el('div', { style: 'width:100%;white-space:pre-wrap;' }, ...(p.label ? [el('span', { textContent: p.label, style: `color:${col(th, '@muted')};font-weight:400;` })] : []), el('span', { textContent: v || '-', style: `font-weight:${p.label || e.style.bold ? 700 : 400};${p.label ? `color:${col(th, '@navy')};` : ''}unicode-bidi:isolate;` }));
     }
     case 'logo': { if (!LOGO_DATA) return null; const side = Math.min(e.w, e.h); return el('img', { src: LOGO_DATA, alt: 'شعار المعرض', style: `display:block;margin:auto;width:${side}mm;height:${side}mm;object-fit:${p.circle ? 'cover' : 'contain'};${p.circle ? 'clip-path:circle(44.5% at 49.5% 50.5%);' : ''}` }); }
     case 'image': return p.src ? el('img', { src: p.src, style: 'display:block;width:100%;height:100%;object-fit:contain;' }) : (env.design ? el('div', { textContent: 'صورة (ارفعها من الخصائص)', style: 'opacity:.5;margin:auto;font-size:8pt' }) : null);

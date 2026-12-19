@@ -21,7 +21,7 @@ const isBusy = () => isModalOpen() || !!document.querySelector('#view input:not(
 function showBar() {
   if (bar) return;
   bar = Object.assign(document.createElement('div'), {
-    className: 'update-bar no-print', textContent: 'يتوفر تحديث جديد للنظام — سيُطبَّق تلقائياً عند انتقالك لشاشة أخرى.',
+    className: 'update-bar no-print', textContent: 'يتوفر تحديث جديد للنظام - سيُطبَّق تلقائياً عند انتقالك لشاشة أخرى.',
   });
   document.body.append(bar);
 }

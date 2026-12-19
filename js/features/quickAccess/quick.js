@@ -52,7 +52,7 @@ export async function openPalette(mode = 'search') {
     else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); draw(); }
     else if (e.key === 'Enter') { e.preventDefault(); act(shown[sel]); }
   };
-  openModal(mode === 'collect' ? 'تحصيل دفعة — اختر العميل' : 'بحث سريع', el('div', {}, input, list), { wide: true }); input.focus(); draw();
+  openModal(mode === 'collect' ? 'تحصيل دفعة - اختر العميل' : 'بحث سريع', el('div', {}, input, list), { wide: true }); input.focus(); draw();
 }
 
 /** تحصيل سريع: اكتب المبلغ واضغط Enter. الافتراضي: أقدم فاتورة بها متبقي. */
@@ -62,7 +62,7 @@ export async function openCollect(customerId, invoiceId = null) {
   const open = inv.filter(i => i.status === 'active').map(i => ({ i, t: invoiceTotals(d.by[i.id] || [], pay.filter(p => p.invoiceId === i.id), i) })).sort((a, b) => a.i.invoiceDate.localeCompare(b.i.invoiceDate));
   const remOf = id => id ? (open.find(x => x.i.id === id)?.t.remaining ?? 0) : Math.max(balance, 0);
   const amt = el('input', { className: 'big', placeholder: '0', inputMode: 'decimal', autocomplete: 'off' });
-  const target = el('select', {}, el('option', { value: '', textContent: 'على حساب العميل' }), ...open.map(({ i, t }) => el('option', { value: i.id, textContent: `فاتورة ${formatDate(i.invoiceDate)} — متبقي ${formatEGP(t.remaining)}` })));
+  const target = el('select', {}, el('option', { value: '', textContent: 'على حساب العميل' }), ...open.map(({ i, t }) => el('option', { value: i.id, textContent: `فاتورة ${formatDate(i.invoiceDate)} - متبقي ${formatEGP(t.remaining)}` })));
   target.value = invoiceId || open.find(x => x.t.remaining > 0)?.i.id || '';
   let method = 'نقدي';
   const segs = ['نقدي', 'تحويل', 'أخرى'].map(m => { const b = el('button', { className: 'seg' + (m === method ? ' on' : ''), type: 'button', textContent: m }); b.onclick = () => { method = m; segs.forEach(s => s.classList.toggle('on', s === b)); amt.focus(); }; return b; });
@@ -82,7 +82,7 @@ export async function openCollect(customerId, invoiceId = null) {
       closeModal(); toast(`تم تحصيل ${formatEGP(p.amountPiastres)} من ${c.name}`); navigate();
     } catch (x) { err.textContent = x.message; btn.disabled = false; }
   };
-  openModal(`تحصيل دفعة — ${c.name}`, el('div', { className: 'modal-body' }, el('div', { className: 'modal-info' }, el('span', { className: 'pal-sub', textContent: c.phone || '' }), el('span', { className: 'chip ' + (balance > 0 ? 'due' : 'ok'), textContent: balText(balance) })), form));
+  openModal(`تحصيل دفعة - ${c.name}`, el('div', { className: 'modal-body' }, el('div', { className: 'modal-info' }, el('span', { className: 'pal-sub', textContent: c.phone || '' }), el('span', { className: 'chip ' + (balance > 0 ? 'due' : 'ok'), textContent: balText(balance) })), form));
   amt.focus();
 }
 

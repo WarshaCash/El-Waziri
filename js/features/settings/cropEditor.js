@@ -35,6 +35,6 @@ export function cropEditor(init, onChange) {
   };
   bind(box, 'move'); handles.forEach((h, i) => bind(h, ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'][i]));
   draw();
-  const cap = el('div', { className: 'crop-cap', textContent: `A4 — ${cm(PAGE_W)} × ${cm(PAGE_H)} سم` });
+  const cap = el('div', { className: 'crop-cap', textContent: `A4 - ${cm(PAGE_W)} × ${cm(PAGE_H)} سم` });
   return { root: el('div', { className: 'crop-col' }, page, cap), set: m => { b = fitBox(boxFromMargins(m)); draw(); } };
 }

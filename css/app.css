@@ -408,7 +408,7 @@ select.bad{border-color:#B3261E;box-shadow:0 0 0 3px rgba(179,38,30,.18)}
 input[type=date]{height:42px;padding-top:4px;padding-bottom:4px;box-sizing:border-box}
 /* الإجمالي في شاشة الفاتورة: مجموع تلقائي غير قابل للتعديل */
 
-/* ===== ترويسة وتذييل بمقاس ثابت (مم) — الجدول فقط هو المرن ===== */
+/* ===== ترويسة وتذييل بمقاس ثابت (مم) - الجدول فقط هو المرن ===== */
 .sheet:not(.lh){gap:0}
 .sheet:not(.lh) .sh-top{flex:none;box-sizing:border-box;overflow:visible}
 .sheet:not(.lh) .sh-body{flex:1 0 auto;padding:2mm 0}
@@ -788,3 +788,8 @@ table.tbl-mini td.c-act .btn{min-height:36px;padding:6px 16px}
 .gate-card h2{color:#fff}
 .gate-card .gate-sub{color:var(--gold-2)}
 .gate-card .err{color:#FFB4AB}
+/* ===== v35: على شاشات اللمس: لا تكبير (قرص/نقر مزدوج) ولا ارتداد سحب الصفحة، فيبدو المحتوى ثابتاً كالتطبيق الأصلي ===== */
+@media (pointer:coarse){
+  html,body{touch-action:pan-x pan-y;overscroll-behavior-y:none;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  button,a,.tile,.btn{-webkit-touch-callout:none}
+}

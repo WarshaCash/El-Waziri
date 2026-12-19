@@ -69,28 +69,17 @@ export async function renderInvoice(v, params) {
     } catch (e) { err.textContent = `تعذّرت المشاركة: ${e.message}`; } finally { waRefresh(false); }
   };
   waImg.b.onclick = onShare;
-  const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} — ${formatEGP(p.amountPiastres)} — ${p.method}` }),
+  const payList = el('div', {}, ...active.map(p => el('div', { className: 'row' }, el('span', { textContent: `${formatDate(p.paidAt)} - ${formatEGP(p.amountPiastres)} - ${p.method}` }),
     el('a', { className: 'btn light', href: `#/print?id=${id}&doc=receipt&pay=${p.id}`, textContent: 'إيصال' }),
     el('button', { className: 'btn danger', type: 'button', textContent: 'إلغاء بقيد عكسي', onclick: async () => { const r = await promptDialog({ title: 'إلغاء دفعة بقيد عكسي', message: 'سيُسجَّل قيد عكسي يُلغي أثر هذه الدفعة.', label: 'سبب الإلغاء', required: true, confirmText: 'إلغاء الدفعة', danger: true }); if (r === null) return; try { await reverseRecord('payment', p.id, r); navigate(); } catch (x) { err.textContent = x.message; } } }))));
-  // الأزرار الثلاثة الأهم ظاهرة وكبيرة، والباقي داخل «المزيد»
+  // أزرار الفاتورة الظاهرة: مشاركة، تحصيل، طباعة، تعديل
   const collectBtn = el('button', { className: 'btn prime', type: 'button', textContent: 'تحصيل دفعة', onclick: () => openCollect(inv.customerId, id) });
-  const menuItem = (href, text) => { const a = el('a', { className: 'menu-item', href, textContent: text }); a.setAttribute('role', 'menuitem'); return a; };
-  const menu = el('div', { className: 'more-menu', hidden: true }, menuItem(`#/print?id=${id}`, 'طباعة بالقوالب'), menuItem(`#/invoice/edit?id=${id}`, 'تعديل الفاتورة'));
-  menu.setAttribute('role', 'menu');
-  const moreBtn = el('button', { className: 'btn light more-btn', type: 'button', textContent: 'المزيد ▾' });
-  moreBtn.setAttribute('aria-haspopup', 'menu'); moreBtn.setAttribute('aria-expanded', 'false');
-  const more = el('div', { className: 'more' }, moreBtn, menu);
-  const setMenu = open => { menu.hidden = !open; moreBtn.setAttribute('aria-expanded', String(open)); };
-  moreBtn.onclick = e => { e.stopPropagation(); setMenu(menu.hidden); };
-  menu.onclick = () => setMenu(false);
-  const outside = e => { if (!more.isConnected) { document.removeEventListener('click', outside); document.removeEventListener('keydown', esc); } else if (!more.contains(e.target)) setMenu(false); };
-  const esc = e => { if (e.key === 'Escape') setMenu(false); };
-  document.addEventListener('click', outside); document.addEventListener('keydown', esc);
+  const editBtn = el('a', { className: 'btn light', href: `#/invoice/edit?id=${id}`, textContent: 'تعديل الفاتورة' });
   v.append(
     el('div', { className: 'card no-print inv-top' },
-      el('div', { className: 'inv-line' }, el('a', { className: 'inv-cust', href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '—' }), el('span', { className: 'inv-date', textContent: formatDate(inv.invoiceDate) }),
+      el('div', { className: 'inv-line' }, el('a', { className: 'inv-cust', href: `#/customer?id=${inv.customerId}`, textContent: customer?.name || '-' }), el('span', { className: 'inv-date', textContent: formatDate(inv.invoiceDate) }),
         el('span', { className: 'chip ' + (t.remaining > 0 ? 'due' : 'ok'), textContent: t.remaining > 0 ? `المتبقي ${formatEGP(t.remaining)}` : 'مسددة بالكامل' })),
-      el('div', { className: 'inv-actions' }, waImg.b, collectBtn, printBtn, more)),
+      el('div', { className: 'inv-actions' }, waImg.b, collectBtn, printBtn, editBtn)),
     err, waStatus,
     el('details', { className: 'card no-print' }, el('summary', { textContent: `الدفعات (${active.length})` }), active.length ? payList : el('div', { className: 'empty', textContent: 'لا توجد دفعات.' })),
     viewToggle, holder);

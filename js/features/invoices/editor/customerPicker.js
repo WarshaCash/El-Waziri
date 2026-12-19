@@ -8,19 +8,19 @@ import { confirmDialog } from '../../../ui/dialog.js';
 const MAX_SHOWN = 30;
 const NEW = 'new';
 const digitsOf = (text) => toLatinDigits(text).replace(/\D/g, '');
-const labelOf = (c) => `${c.name}${c.phone ? ' — ' + c.phone : ''}`;
+const labelOf = (c) => `${c.name}${c.phone ? ' - ' + c.phone : ''}`;
 let comboSeq = 0;
 
 /**
  * options: { customers, exceptional, editing, paymentsLocked, preselectId, onChange }
  *  - exceptional: فاتورة استثنائية (الهاتف اختياري، والعميل اليدوي هو الخيار الأول والافتراضي)
  *  - editing: فاتورة قائمة (لا إضافة عميل جديد)، وpaymentsLocked يمنع تغيير العميل بعد وجود دفعات
- * يعيد { fields, manualBox, current(), resolve() } — resolve() غير متزامنة لأنها قد تسأل عن عميل مكرر.
+ * يعيد { fields, manualBox, current(), resolve() } - resolve() غير متزامنة لأنها قد تسأل عن عميل مكرر.
  */
 export function createCustomerPicker({ customers, exceptional, editing, paymentsLocked, preselectId, onChange }) {
   const manualAllowed = !editing;
   const phoneRequired = !exceptional;
-  const manualText = exceptional ? '— إدخال اسم عميل يدوياً —' : '＋ عميل جديد';
+  const manualText = exceptional ? '- إدخال اسم عميل يدوياً -' : '＋ عميل جديد';
   const id = `cust-combo-${++comboSeq}`;
 
   let selected = null;     // { id } لعميل موجود، أو NEW، أو null (لم يُختر بعد)

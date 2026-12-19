@@ -47,14 +47,14 @@ export function calibrationPage(paper) {
   for (const [cx, cy] of [[10, 10], [W - 10, 10], [10, H - 10], [W - 10, H - 10]]) { add('line', { x1: cx - 6, y1: cy, x2: cx + 6, y2: cy, stroke: '#000', 'stroke-width': 0.35 }); add('line', { x1: cx, y1: cy - 6, x2: cx, y2: cy + 6, stroke: '#000', 'stroke-width': 0.35 }); add('circle', { cx, cy, r: 2.5, fill: 'none', stroke: '#000', 'stroke-width': 0.35 }); }
   const bx = (W - 50) / 2, by = Math.max(20, (H - 50) / 2); add('rect', { x: bx, y: by, width: 50, height: 50, fill: 'none', stroke: '#b00020', 'stroke-width': 0.5 });
   add('text', { x: W / 2, y: by + 26, 'font-size': 4, fill: '#b00020', 'text-anchor': 'middle', 'font-family': 'Tahoma' }, 'مربع 50 × 50 مم');
-  add('text', { x: W / 2, y: 18, 'font-size': 4.2, fill: '#000', 'text-anchor': 'middle', 'font-family': 'Tahoma', 'font-weight': 'bold' }, `صفحة المعايرة — ${W} × ${paper.h || 'تلقائي'} مم — الأرقام بالسنتيمتر`);
+  add('text', { x: W / 2, y: 18, 'font-size': 4.2, fill: '#000', 'text-anchor': 'middle', 'font-family': 'Tahoma', 'font-weight': 'bold' }, `صفحة المعايرة - ${W} × ${paper.h || 'تلقائي'} مم - الأرقام بالسنتيمتر`);
   const page = el('div', { className: 'pp-page', style: `position:relative;width:${W}mm;height:${H}mm;background:#fff;overflow:hidden;` }, s); page.style.setProperty('--ph', H + 'mm'); return page;
 }
 /** بيانات تجريبية بنفس شكل بيانات الفاتورة الفعلية */
 export function sampleDoc() {
   const today = new Date().toISOString().slice(0, 10), items = [
-    { category: 'نوم', qty: 1, unitPricePiastres: 15000000, lines: [['الاستايل: مودرن', ''], ['دولاب (ضلفة)', '60 × 200 سم'], ['سرير (ميكانيزم)', '—'], ['تسريحة', '—'], ['كومودينو × 1', '—'], ['بانكيت', '—']].map(([text, size]) => ({ text, size })) },
-    { category: 'أطفال', qty: 1, unitPricePiastres: 0, lines: [['الاستايل: مودرن', ''], ['دولاب (ضلفة)', '—'], ['سرير (سحارة)', '—'], ['تسريحة', '—']].map(([text, size]) => ({ text, size })) },
+    { category: 'نوم', qty: 1, unitPricePiastres: 15000000, lines: [['الاستايل: مودرن', ''], ['دولاب (ضلفة)', '60 × 200 سم'], ['سرير (ميكانيزم)', '-'], ['تسريحة', '-'], ['كومودينو × 1', '-'], ['بانكيت', '-']].map(([text, size]) => ({ text, size })) },
+    { category: 'أطفال', qty: 1, unitPricePiastres: 0, lines: [['الاستايل: مودرن', ''], ['دولاب (ضلفة)', '-'], ['سرير (سحارة)', '-'], ['تسريحة', '-']].map(([text, size]) => ({ text, size })) },
   ];
   return { customer: { name: 'حاتم أشرف', phone: '01111111111', address: 'الأقصر' }, invoice: { id: 'sample', invoiceDate: today, netContractPiastres: 15000000 }, items, payments: [{ status: 'active', amountPiastres: 5000000, paidAt: today, method: 'نقدي', notes: 'عربون', receiptNo: '1' }] };
 }

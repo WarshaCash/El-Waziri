@@ -30,7 +30,7 @@ const MONEY_KINDS = {
 export async function addMoney(kind, input) {
   const { store, sign, auditAction } = MONEY_KINDS[kind === 'expense' ? 'expense' : 'income'];
   const clean = kind === 'expense' ? validateExpense(input) : null;
-  const label = clean ? `${clean.category} — ${workshopName(clean.workshop)}` : input.category || '';
+  const label = clean ? `${clean.category} - ${workshopName(clean.workshop)}` : input.category || '';
   return inTransaction([store, 'cashTransactions', 'auditLogs'], (tx) => {
     const record = stamp({ status: 'active', ...input, ...clean });
     tx.objectStore(store).add(record);
@@ -46,7 +46,7 @@ export async function addMoney(kind, input) {
 /** تعديل مصروف فعّال: السجل + قيد الخزينة المرتبط به + التدقيق في معاملة واحدة. */
 export async function updateExpense(id, input) {
   const clean = validateExpense(input);
-  const label = `${clean.category} — ${workshopName(clean.workshop)}`;
+  const label = `${clean.category} - ${workshopName(clean.workshop)}`;
   return inTransaction(['expenses', 'cashTransactions', 'auditLogs'], async (tx) => {
     const record = await request(tx.objectStore('expenses').get(id));
     if (!record || record.status !== 'active') throw new Error('لا يمكن تعديل مصروف غير فعّال');

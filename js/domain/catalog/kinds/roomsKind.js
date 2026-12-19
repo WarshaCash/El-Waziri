@@ -98,12 +98,12 @@ function normalizeRoom(def, raw, { styles }) {
     try {
       size = normalizeSize(value.width, value.length);
     } catch (e) {
-      throw new Error(`${names[key]} — ${e.message}`);
+      throw new Error(`${names[key]} - ${e.message}`);
     }
     if (size) Object.assign(spec, { widthCm: size.widthCm, lengthCm: size.lengthCm });
     includes[key] = spec;
-    parts.push(size ? `${label} — ${size.text}` : label);
-    lines.push({ text: label, size: size ? size.text : '—' });
+    parts.push(size ? `${label} - ${size.text}` : label);
+    lines.push({ text: label, size: size ? size.text : '-' });
   }
   return {
     specs: { style, wardrobeType: raw.wardrobeType || null, includes },

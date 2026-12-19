@@ -5,7 +5,7 @@ import { grp } from '../../../ui/controls.js';
 export function buildFreeFields(def, scope) {
   const name = el('input', { placeholder: 'مثال: مكتب مدير' });
   const description = el('input', { placeholder: 'اختياري' });
-  const size = el('input', { placeholder: 'اختياري — مثال: 200 × 80 سم' });
+  const size = el('input', { placeholder: 'اختياري - مثال: 200 × 80 سم' });
   scope.root.append(
     scope.req(grp('اسم البند (مطلوب)', name), () => !name.value.trim()),
     grp('الوصف', description),
