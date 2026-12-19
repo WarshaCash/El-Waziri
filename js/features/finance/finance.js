@@ -6,6 +6,7 @@ import { invoiceTotals, customerStatement, customerBalance, treasuryBalance, cas
 import { parsePiastres, formatEGP } from '../../core/formatters.js';
 import { navigate } from '../../shell/router.js';
 import { workshopName } from '../../domain/expenses.js';
+import { openCollect } from '../quickAccess/quick.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
 const lab = (t, i) => el('label', { className: 'f' }, t + ' ', i);
@@ -24,7 +25,7 @@ export async function renderAccounts(v) {
     const { inv, pay } = forCustomer(d, c), act = inv.filter(i => i.status === 'active');
     const net = act.reduce((s, i) => s + invoiceTotals(d.by[i.id] || [], [], i).net, 0), pd = pay.filter(p => p.status === 'active').reduce((s, p) => s + p.amountPiastres, 0), bal = customerBalance(c, inv, d.by, pay);
     contracts += net; paid += pd; if (bal > 0) due += bal; else credit -= bal;
-    rows.push([el('a', { href: `#/customer?id=${c.id}`, textContent: c.name }), formatEGP(net), formatEGP(pd), bal >= 0 ? formatEGP(bal) : `رصيد دائن ${formatEGP(-bal)}`, el('span', {}, el('a', { href: `#/statement?id=${c.id}`, textContent: 'كشف الحساب' }), ' • ', el('a', { href: `#/collect?customer=${c.id}`, textContent: 'تحصيل دفعة' }))]);
+    rows.push([el('a', { href: `#/customer?id=${c.id}`, textContent: c.name }), formatEGP(net), formatEGP(pd), bal >= 0 ? formatEGP(bal) : `رصيد دائن ${formatEGP(-bal)}`, el('span', {}, el('a', { href: `#/statement?id=${c.id}`, textContent: 'كشف الحساب' }), ' • ', el('a', { href: '#', textContent: 'تحصيل دفعة', onclick: (e) => { e.preventDefault(); openCollect(c.id); } }))]);
   }
   v.append(el('div', { className: 'grid' }, kpi('قيمة التعاقدات', formatEGP(contracts)), kpi('إجمالي التحصيل', formatEGP(paid)), kpi('المستحق على العملاء', formatEGP(due)), kpi('أرصدة دائنة للعملاء', formatEGP(credit))),
     el('div', { className: 'card' }, tbl(['العميل', 'التعاقدات', 'المدفوع', 'الرصيد', ''], rows, 'لا يوجد عملاء بعد.')));

@@ -24,7 +24,6 @@ const tbl = (heads, rows, empty, opts = {}) => {
 const kpi = (t, n, cls = '') => el('div', { className: ('card kpi ' + cls).trim() }, el('span', { textContent: t }), el('b', { textContent: n }));
 const link = (href, t, cls = '') => el('a', { className: cls, href, textContent: t });
 const btn = (t, f, cls = 'btn sm') => el('button', { className: cls, type: 'button', textContent: t, onclick: f });
-const hero = mode => el('button', { className: 'hero-search', type: 'button', onclick: () => openPalette(mode) }, icon('M21 21l-4.3-4.3M10.5 18a7.5 7.5 0 110-15 7.5 7.5 0 010 15z'), el('span', { textContent: 'ابحث عن عميل بالاسم أو رقم الهاتف…' }));
 /** بطاقة قابلة للطي في الرئيسية: summary يظهر بجانب العنوان وهي مطويّة. */
 function foldCard(title, key, summary, ...content) {
   const head = foldHead(title);
@@ -74,11 +73,4 @@ export async function renderProfile(v, params) {
     el('div', { className: 'card' }, el('h3', { textContent: 'الفواتير' }), tbl(['التاريخ', 'الإجمالي', 'المدفوع', 'الحالة', ''], sorted.map(i => { const t = invoiceTotals(d.by[i.id] || [], pay.filter(p => p.invoiceId === i.id), i);
       return [formatDate(i.invoiceDate), formatEGP(t.net), formatEGP(t.paid), chipFor(t.remaining), el('div', { className: 'acts' }, link(`#/invoice?id=${i.id}`, 'فتح', 'btn sm'), link(`#/invoice/edit?id=${i.id}`, 'تعديل', 'btn sm light'), btn('حذف', () => openDeleteInvoice(i, c.name, t, navigate), 'btn sm danger'))]; }), 'لا توجد فواتير.')),
     el('div', { className: 'card' }, el('h3', { textContent: 'آخر الدفعات' }), tbl(['التاريخ', 'المبلغ', 'الطريقة', 'على'], [...pays].sort((a, b) => b.paidAt.localeCompare(a.paidAt)).slice(0, 10).map(p => [formatDate(p.paidAt), formatEGP(p.amountPiastres), p.method, p.invoiceId ? link(`#/invoice?id=${p.invoiceId}`, 'فاتورة') : 'حساب العميل']), 'لا توجد دفعات.')));
-}
-
-/** شاشة التحصيل: بحث ثم مربع التحصيل. الروابط القديمة ?customer= تفتح المربع مباشرة. */
-export async function renderCollectPage(v, params) {
-  const d = await loadAll(), due = d.c.map(c => ({ c, ...custData(d, c) })).filter(r => r.balance > 0).sort((a, b) => b.balance - a.balance);
-  v.append(hero('collect'), el('div', { className: 'card' }, el('h3', { textContent: 'العملاء المستحق عليهم' }), tbl(['العميل', 'الهاتف', 'المستحق', ''], due.map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), r.c.phone || '—', formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id), 'btn sm ghost')]), 'لا توجد مديونيات.')));
-  if (params.get('customer')) { history.replaceState(null, '', '#/collect'); openCollect(params.get('customer'), params.get('invoice')); }
 }

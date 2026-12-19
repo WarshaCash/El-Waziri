@@ -1667,7 +1667,6 @@ const tbl = (heads, rows, empty, opts = {}) => {
 const kpi = (t, n, cls = '') => el('div', { className: ('card kpi ' + cls).trim() }, el('span', { textContent: t }), el('b', { textContent: n }));
 const link = (href, t, cls = '') => el('a', { className: cls, href, textContent: t });
 const btn = (t, f, cls = 'btn sm') => el('button', { className: cls, type: 'button', textContent: t, onclick: f });
-const hero = mode => el('button', { className: 'hero-search', type: 'button', onclick: () => openPalette(mode) }, icon('M21 21l-4.3-4.3M10.5 18a7.5 7.5 0 110-15 7.5 7.5 0 010 15z'), el('span', { textContent: 'ابحث عن عميل بالاسم أو رقم الهاتف…' }));
 /** بطاقة قابلة للطي في الرئيسية: summary يظهر بجانب العنوان وهي مطويّة. */
 function foldCard(title, key, summary, ...content) {
   const head = foldHead(title);
@@ -1719,14 +1718,7 @@ async function renderProfile(v, params) {
     el('div', { className: 'card' }, el('h3', { textContent: 'آخر الدفعات' }), tbl(['التاريخ', 'المبلغ', 'الطريقة', 'على'], [...pays].sort((a, b) => b.paidAt.localeCompare(a.paidAt)).slice(0, 10).map(p => [formatDate(p.paidAt), formatEGP(p.amountPiastres), p.method, p.invoiceId ? link(`#/invoice?id=${p.invoiceId}`, 'فاتورة') : 'حساب العميل']), 'لا توجد دفعات.')));
 }
 
-/** شاشة التحصيل: بحث ثم مربع التحصيل. الروابط القديمة ?customer= تفتح المربع مباشرة. */
-async function renderCollectPage(v, params) {
-  const d = await loadAll(), due = d.c.map(c => ({ c, ...custData(d, c) })).filter(r => r.balance > 0).sort((a, b) => b.balance - a.balance);
-  v.append(hero('collect'), el('div', { className: 'card' }, el('h3', { textContent: 'العملاء المستحق عليهم' }), tbl(['العميل', 'الهاتف', 'المستحق', ''], due.map(r => [link(`#/customer?id=${r.c.id}`, r.c.name), r.c.phone || '—', formatEGP(r.balance), btn('تحصيل', () => openCollect(r.c.id), 'btn sm ghost')]), 'لا توجد مديونيات.')));
-  if (params.get('customer')) { history.replaceState(null, '', '#/collect'); openCollect(params.get('customer'), params.get('invoice')); }
-}
-
-return {renderDashboard, renderProfile, renderCollectPage};
+return {renderDashboard, renderProfile};
 })();
 __m["features/finance/finance"] = (() => {
 const {promptDialog} = __m["ui/dialog"];
@@ -1737,6 +1729,7 @@ const {invoiceTotals, customerStatement, customerBalance, treasuryBalance, cashS
 const {parsePiastres, formatEGP} = __m["core/formatters"];
 const {navigate} = __m["shell/router"];
 const {workshopName} = __m["domain/expenses"];
+const {openCollect} = __m["features/quickAccess/quick"];
 
 const today = () => new Date().toISOString().slice(0, 10);
 const lab = (t, i) => el('label', { className: 'f' }, t + ' ', i);
@@ -1755,7 +1748,7 @@ async function renderAccounts(v) {
     const { inv, pay } = forCustomer(d, c), act = inv.filter(i => i.status === 'active');
     const net = act.reduce((s, i) => s + invoiceTotals(d.by[i.id] || [], [], i).net, 0), pd = pay.filter(p => p.status === 'active').reduce((s, p) => s + p.amountPiastres, 0), bal = customerBalance(c, inv, d.by, pay);
     contracts += net; paid += pd; if (bal > 0) due += bal; else credit -= bal;
-    rows.push([el('a', { href: `#/customer?id=${c.id}`, textContent: c.name }), formatEGP(net), formatEGP(pd), bal >= 0 ? formatEGP(bal) : `رصيد دائن ${formatEGP(-bal)}`, el('span', {}, el('a', { href: `#/statement?id=${c.id}`, textContent: 'كشف الحساب' }), ' • ', el('a', { href: `#/collect?customer=${c.id}`, textContent: 'تحصيل دفعة' }))]);
+    rows.push([el('a', { href: `#/customer?id=${c.id}`, textContent: c.name }), formatEGP(net), formatEGP(pd), bal >= 0 ? formatEGP(bal) : `رصيد دائن ${formatEGP(-bal)}`, el('span', {}, el('a', { href: `#/statement?id=${c.id}`, textContent: 'كشف الحساب' }), ' • ', el('a', { href: '#', textContent: 'تحصيل دفعة', onclick: (e) => { e.preventDefault(); openCollect(c.id); } }))]);
   }
   v.append(el('div', { className: 'grid' }, kpi('قيمة التعاقدات', formatEGP(contracts)), kpi('إجمالي التحصيل', formatEGP(paid)), kpi('المستحق على العملاء', formatEGP(due)), kpi('أرصدة دائنة للعملاء', formatEGP(credit))),
     el('div', { className: 'card' }, tbl(['العميل', 'التعاقدات', 'المدفوع', 'الرصيد', ''], rows, 'لا يوجد عملاء بعد.')));
@@ -1811,7 +1804,7 @@ async function renderReports(v) {
 return {renderAccounts, renderStatement, renderTreasury, renderReports};
 })();
 __m["features/finance/feature"] = (() => {
-const {renderDashboard, renderProfile, renderCollectPage} = __m["features/finance/desk"];
+const {renderDashboard, renderProfile} = __m["features/finance/desk"];
 const {renderAccounts, renderStatement, renderTreasury, renderReports} = __m["features/finance/finance"];
 
 const financeFeature = {
@@ -1819,7 +1812,6 @@ const financeFeature = {
   routes: [
     { path: '/', title: 'الرئيسية', render: renderDashboard },
     { path: '/customer', title: 'ملف العميل', render: renderProfile, navPath: '/customers' },
-    { path: '/collect', title: 'تحصيل دفعة من عميل', render: renderCollectPage },
     { path: '/accounts', title: 'الحسابات', render: renderAccounts },
     { path: '/statement', title: 'كشف حساب العميل', render: renderStatement, navPath: '/accounts' },
     { path: '/treasury', title: 'الخزينة', render: renderTreasury },
@@ -1828,7 +1820,7 @@ const financeFeature = {
   nav: [
     { id: 'home', order: 10, label: 'الرئيسية', path: '/', icon: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10' },
     { id: 'accounts', order: 50, label: 'الحسابات', path: '/accounts', icon: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
-      sub: [{ label: 'ملخص الحسابات', path: '/accounts', order: 10 }, { label: 'تحصيل دفعة من عميل', path: '/collect', order: 20 }] },
+      sub: [{ label: 'ملخص الحسابات', path: '/accounts', order: 10 }] },
     { id: 'treasury', order: 60, label: 'الخزينة', path: '/treasury', icon: 'M3 7h18v13H3zM3 7l3-4h12l3 4M12 12v4M9 14h6' },
     { id: 'reports', order: 70, label: 'التقارير', path: '/reports', icon: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h4' },
   ],
@@ -7474,7 +7466,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = '41337bb53db7';
+const BUILD_ID = '2dc984ac441b';
 
 return {BUILD_ID};
 })();
