@@ -7334,7 +7334,7 @@ function roleSelect(value, onchange) {
 }
 
 function newUserCard(reload) {
-  const username = el('input', { placeholder: 'اسم المستخدم (إنجليزي صغير)', autocomplete: 'off', autocapitalize: 'none', maxLength: 32 });
+  const username = el('input', { placeholder: 'اسم المستخدم (إنجليزي صغير أو بريد)', autocomplete: 'off', autocapitalize: 'none', maxLength: 64 });
   const display = el('input', { placeholder: 'الاسم الظاهر', autocomplete: 'off', maxLength: 60 });
   const role = roleSelect('employee', () => {});
   const password = el('input', { type: 'password', placeholder: 'كلمة مرور مؤقتة (10 أحرف+)', autocomplete: 'new-password' });
@@ -7959,7 +7959,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = '12d27591bd49';
+const BUILD_ID = 'b75dd6076da3';
 
 return {BUILD_ID};
 })();
