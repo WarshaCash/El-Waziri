@@ -30,10 +30,14 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  #theme:hover{background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.25)}
  .search-btn{display:grid;place-items:center;width:42px;height:42px;padding:0;border:1px solid rgba(255,255,255,.25);border-radius:50%;background:rgba(255,255,255,.12);color:var(--gold-2)}
  .search-btn:hover{background:rgba(255,255,255,.2)}
- .top-actions{margin:0}
-  .sync-chip{padding:0;width:12px;height:12px;overflow:hidden;font-size:0;border:0;background:#8A6D1C;box-shadow:0 0 0 3px rgba(255,255,255,.25)}
- .sync-chip[data-status=online]{background:#2FBF71}
- .sync-chip[data-status=error]{background:#E5534B}
+ /* أزرار الهيدر كلها بارتفاع واحد (42px) ومحاذاة رأسية واحدة: بحث، ليلي/نهاري، مؤشر الاتصال، الحساب */
+ .top-actions{margin:0;gap:10px;align-items:center}
+ .sync-chip{position:relative;flex:none;width:42px;height:42px;padding:0;overflow:hidden;font-size:0;border:1px solid rgba(255,255,255,.25);border-radius:50%;background:rgba(255,255,255,.12)}
+ .sync-chip[data-status]{border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.12)}
+ .sync-chip::after{content:"";position:absolute;inset:0;margin:auto;width:14px;height:14px;border-radius:50%;background:#8A6D1C;box-shadow:0 0 0 3px rgba(255,255,255,.25)}
+ .sync-chip[data-status=online]::after{background:#2FBF71}
+ .sync-chip[data-status=error]::after{background:#E5534B}
+ .account-chip{flex:none;flex-direction:row;align-items:center;justify-content:center;height:42px;padding:0 16px;border-radius:21px;font-size:.9rem}
 
  /* المحتوى */
  #view{padding:10px 10px calc(var(--tab-h) + var(--safe-b) + 24px)}

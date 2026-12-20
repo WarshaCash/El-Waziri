@@ -61,7 +61,7 @@ async function usersCard(reload) {
       })),
       el('td', { textContent: u.status === 'active' ? (u.locked ? 'مقفول مؤقتاً' : 'فعّال') : 'معطّل' }),
       el('td', { textContent: fmt(u.lastLoginAt) }), el('td', { textContent: String(u.activeSessions) }),
-      el('td', { className: 'acts' },
+      el('td', {}, el('div', { className: 'acts' },
         small(u.status === 'active' ? 'تعطيل' : 'تفعيل', async () => {
           try { await adminCall('updateUser', { userId: u.userId, status: u.status === 'active' ? 'disabled' : 'active' }); await reload(); } catch (error) { fail('تعذّر التغيير')(error); }
         }),
@@ -70,7 +70,7 @@ async function usersCard(reload) {
           const value = await promptDialog({ title: 'كلمة مرور مؤقتة جديدة', message: `للمستخدم «${u.displayName}». سيُجبر على تغييرها عند أول دخول.`, label: 'كلمة المرور', required: true });
           if (!value) return;
           try { await adminCall('resetUserPassword', { userId: u.userId, newPassword: value }); toast('تمت إعادة الضبط وأُنهيت جلساته'); await reload(); } catch (error) { fail('تعذّرت إعادة الضبط')(error); }
-        }))));
+        })))));
   }
   return el('div', { className: 'card' }, el('h3', { textContent: 'المستخدمون' }),
     el('table', {}, th('الاسم', 'المستخدم', 'الدور', 'الحالة', 'آخر دخول', 'جلسات فعّالة', ''), body));
