@@ -1,5 +1,6 @@
 // شاشة الإعدادات: قائمة أقسام مستقلة. لإضافة قسم جديد اكتب ملفاً في sections/ وأضفه إلى SECTIONS.
 import { el } from '../../core/dom.js';
+import { currentRole } from '../../shell/access.js';
 import { createBackupSession, createNotice } from './backupSession.js';
 import { backupSection } from './sections/backupSection.js';
 import { folderBackupSection } from './sections/folderBackupSection.js';
@@ -17,5 +18,6 @@ const SECTIONS = [
 
 export async function renderSettings(view) {
   const ctx = { notice: createNotice(el), session: createBackupSession() };
-  for (const build of SECTIONS) view.append(...[].concat(await build(ctx)));
+  const OWNER_ONLY = [backupSection, folderBackupSection];   // النسخ الاحتياطي والاستعادة للمالك فقط (الخادم يرفضها لغيره)
+  for (const build of SECTIONS.filter((b) => currentRole() === 'owner' || !OWNER_ONLY.includes(b))) view.append(...[].concat(await build(ctx)));
 }

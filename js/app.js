@@ -12,13 +12,13 @@ import { startAutoUpdate } from './shell/autoUpdate.js';
 async function main() {
   registerFeatures(FEATURES);
   initChrome();
-  buildNav(document.getElementById('nav'));
-  initMobileNav();
   initResponsiveTables(document.getElementById('view'));
   initSheetFit();
   registerPwa();
   startAutoUpdate();
-  await startCloudSync();
+  await startCloudSync();   // لا شيء يُعرض قبل دخول ناجح؛ القائمة تُبنى بعده حسب دور المستخدم
+  buildNav(document.getElementById('nav'));
+  initMobileNav();
   FEATURES.forEach((feature) => feature.onStart?.());
   addEventListener('hashchange', navigate);
   navigate();

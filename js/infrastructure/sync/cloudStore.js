@@ -11,11 +11,14 @@ import { openDB, finished } from '../db/connection.js';
 import { count } from '../db/store.js';
 import { readAllStores, writeAllStores } from '../repositories/backupRepository.js';
 import { nowISO, uid } from '../../core/formatters.js';
-import { cloudEnabled, ACCESS_KEY } from './cloudConfig.js';
+import { cloudEnabled } from './cloudConfig.js';
 import { installCloudHooks } from './changeFeed.js';
-import { callRemote, login, serverIsOpen, RemoteError } from './remoteClient.js';
-import { loadSession, saveSession, clearSession } from './session.js';
-import { getLastRev, setLastRev, getRevs, applyRevs, recordKey, enqueue, peekQueue, dequeue, queueLength } from './syncState.js';
+import { callRemote, login, RemoteError } from './remoteClient.js';
+import { loadAuth, getUser, saveSession, clearSession } from './session.js';
+import {
+  getLastRev, setLastRev, getMeta, setMeta, getRevs, applyRevs, recordKey, enqueue, peekQueue, dequeue, queueLength,
+  quarantine, listRejected, rejectedLength, discardRejected, requeueRejected,
+} from './syncState.js';
 
 const BOOT_PULL_TIMEOUT_MS = 2500;
 const POLL_MS = 10000;
@@ -23,7 +26,7 @@ const FLUSH_DELAY_MS = 120;
 const FLUSH_BATCH = 50;
 const SNAPSHOT_BATCH = 150;
 
-const state = { status: 'off', saving: false, error: '', lastSyncAt: null, pending: 0 };
+const state = { status: 'off', saving: false, error: '', lastSyncAt: null, pending: 0, rejected: 0 };
 const stateListeners = [];
 const remoteListeners = [];
 const noticeListeners = [];
@@ -57,46 +60,67 @@ const idFieldOf = (store) => (KEYED.includes(store) ? 'key' : 'id');
 const chunksOf = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
 // ===== تسجيل الدخول (واجهته تأتي من الإطار العام) =====
-let askPassword = async () => { throw new Error('واجهة تسجيل الدخول غير جاهزة'); };
+// ui = { askLogin(message) -> Promise<{username,password}>, forceChangePassword(oldPassword) -> Promise, loginDone() }
+let askLogin = async () => { throw new Error('واجهة تسجيل الدخول غير جاهزة'); };
+let forceChangePassword = async () => {};
 let loginDone = () => {};
 let reauth = null;
+let identityChanged = false;
 
-/** كلمة المرور بلا سؤال المستخدم: المفتاح المضمّن في الإعداد، أو فارغة إن كان الخادم مفتوحاً، وإلا null (يُسأل المستخدم). */
-async function silentPassword() {
-  if (ACCESS_KEY) return ACCESS_KEY;
-  return (await serverIsOpen()) ? '' : null;
+// أخطاء الدخول التي يُعاد معها عرض شاشة الدخول برسالتها (أي خطأ آخر يُعرض أيضاً كرسالة: لا يُفتح النظام أبداً دون دخول ناجح)
+const SHOW_AND_RETRY = new Set(['AUTH', 'LOCKED', 'ALREADY_ACTIVE', 'DISABLED', 'NOT_SETUP', 'NETWORK', 'CLOCK_SKEW', 'DEVICE_OWNER', 'BAD_REQUEST', 'BAD_REPLY', 'ERROR', 'AUTH_UNAVAILABLE']);
+
+/**
+ * جهاز واحد = بيانات مستخدم واحد. إن دخل مستخدم آخر أو تغيّر دور المستخدم تُمحى النسخة المحلية وتُسحب من جديد بصلاحياته (حتى لا يبقى
+ * على الجهاز ما لا يحق له). لا تُمحى أبداً تغييرات معلّقة: إن وُجدت لمستخدم آخر يُرفض الدخول حتى تُرسل.
+ */
+async function adoptIdentity(user) {
+  const owner = await getMeta('dataUser');
+  const role = await getMeta('dataRole');
+  if (owner && owner !== user.userId && (await queueLength()) > 0) {
+    throw new RemoteError('على هذا الجهاز تغييرات غير مُرسلة لمستخدم آخر. سجّل الدخول بحسابه أولاً ليرسلها، ثم بدّل المستخدم.', 'DEVICE_OWNER');
+  }
+  if (owner !== user.userId || role !== user.role) {
+    if (owner) identityChanged = true;
+    await setLastRev(null);
+  }
+  await setMeta('dataUser', user.userId);
+  await setMeta('dataRole', user.role);
 }
 
-async function promptLogin() {
-  let message = '';
-  let password = await silentPassword();
+async function promptLogin(reason) {
+  let message = reason || '';
   for (;;) {
-    if (password === null) password = await askPassword(message);
+    const creds = await askLogin(message);
     try {
-      saveSession(await login(password));
+      const reply = await login(creds.username, creds.password);
+      await adoptIdentity(reply.user);
+      saveSession(reply);
+      if (reply.mustChangePassword) await forceChangePassword(creds.password);
       loginDone();
       return;
     } catch (error) {
-      if (error.code !== 'AUTH' && error.code !== 'LOCKED') throw error;
+      if (!SHOW_AND_RETRY.has(error.code)) throw error;
       message = error.message;
-      password = null;
     }
   }
 }
 
-function reauthenticate() {
-  reauth ||= promptLogin().finally(() => { reauth = null; });
+function reauthenticate(reason) {
+  reauth ||= promptLogin(reason).finally(() => { reauth = null; });
   return reauth;
 }
 
-/** ينادي الخادم، وإن انتهت الجلسة يطلب الدخول من جديد ثم يكمل الطلب نفسه (بنفس مفتاح العملية فلا يتكرر). */
+/** ينادي الخادم، وإن انتهت الجلسة أو أُلغيت يطلب الدخول من جديد ثم يكمل الطلب نفسه (بنفس مفتاح العملية فلا يتكرر). الطابور لا يُمسّ. */
 async function remote(action, payload) {
   try {
     return await callRemote(action, payload);
   } catch (error) {
     if (error.code !== 'SESSION') throw error;
     clearSession();
-    await reauthenticate();
+    await reauthenticate(error.message);
+    if (identityChanged) setTimeout(() => location.reload(), 0);   // القائمة والبيانات تُبنى من جديد بصلاحيات المستخدم الحالي
+    if (identityChanged) throw new RemoteError('تغيّر المستخدم أو صلاحياته، جارٍ تحديث البيانات', 'IDENTITY_CHANGED');
     return callRemote(action, payload);
   }
 }
@@ -163,6 +187,7 @@ async function pullInternal({ initial = false } = {}) {
 
 function describe(error) {
   if (error.code === 'NETWORK') return { status: 'offline', error: '' };
+  if (error.code === 'IDENTITY_CHANGED') { identityChanged = false; return { status: 'online', error: '' }; }
   return { status: 'error', error: error.message };
 }
 
@@ -186,7 +211,7 @@ export function refreshNow({ background = false } = {}) {
 let lastReported = '';
 /** رفض الشيت لتغييرات في الخلفية (غير الانقطاع): تُنبَّه المستخدم مرة، وتبقى التغييرات محفوظة على الجهاز وتُعاد محاولتها. */
 function reportRejected(error) {
-  if (error.code === 'NETWORK' || state.pending === 0 || error.message === lastReported) return;
+  if (error.code === 'NETWORK' || error.code === 'IDENTITY_CHANGED' || state.pending === 0 || error.message === lastReported) return;
   lastReported = error.message;
   const text = `تعذّر إرسال بعض التغييرات إلى الشيت: ${error.message}. هي محفوظة على هذا الجهاز وسنعيد المحاولة.`;
   noticeListeners.forEach((listener) => listener(text));
@@ -221,10 +246,10 @@ async function recordVersions(ops, reply) {
 }
 
 // ===== الطابور (العمل بلا إنترنت) =====
-const refreshPending = async () => setState({ pending: await queueLength() });
+const refreshPending = async () => setState({ pending: await queueLength(), rejected: await rejectedLength() });
 
 async function queueChanges(changes) {
-  await enqueue({ opKey: uid(), ops: await toOps(changes), at: nowISO() });
+  await enqueue({ opKey: uid(), ops: await toOps(changes), at: nowISO(), userId: getUser()?.userId ?? null });
   await refreshPending();
 }
 
@@ -241,9 +266,20 @@ function mergeEntries(entries) {
   return [...merged.values()];
 }
 
+/** يعزل المعاملات التي رفضها الخادم لأسباب الصلاحيات (لا تُحذف: تُحفظ للمراجعة) فلا تعلق بها بقية الطابور. */
+async function refuse(entries, error) {
+  const denied = new Set(error.ids || []);
+  let bad = entries.filter((entry) => entry.ops.some((op) => denied.has(recordKey(op.store, op.id))));
+  if (!bad.length) bad = entries;   // لا نترك الطابور عالقاً أبداً
+  await quarantine(bad, error.message);
+  await refreshPending();
+  return bad.length;
+}
+
 /** يرسل المعاملات المتراكمة بترتيبها دفعة بعد دفعة. تعارض مع تعديل جهاز آخر: تُطبَّق كتابتنا (الأخيرة تغلب) ويُنبَّه المستخدم. */
 async function flushQueue() {
   let overridden = 0;
+  let refused = 0;
   for (let entries = await peekQueue(FLUSH_BATCH); entries.length; entries = await peekQueue(FLUSH_BATCH)) {
     const ops = mergeEntries(entries);
     const opKey = entries.length === 1 ? entries[0].opKey : `${entries[0].opKey}+${entries.length}`;
@@ -251,13 +287,24 @@ async function flushQueue() {
     try {
       reply = await remote('push', { ops, opKey });
     } catch (error) {
+      if (error.code === 'FORBIDDEN') { refused += await refuse(entries, error); continue; }
       if (error.code !== 'CONFLICT') throw error;
       overridden += error.ids?.length || 1;
-      reply = await remote('push', { ops, opKey: `${opKey}-force`, force: true });
+      try {
+        reply = await remote('push', { ops, opKey: `${opKey}-force`, force: true });
+      } catch (second) {
+        if (second.code !== 'FORBIDDEN') throw second;
+        refused += await refuse(entries, second);
+        continue;
+      }
     }
     await recordVersions(ops, reply);
     for (const entry of entries) await dequeue(entry.seq);
     await refreshPending();
+  }
+  if (refused) {
+    await setLastRev(null);   // يُسحب الشيت كاملاً بعد الإرسال فتعود البيانات المحلية لما يقبله الخادم
+    noticeListeners.forEach((listener) => listener(`رفض الخادم ${refused} عملية لأن صلاحيات حسابك لا تسمح بها. لم تُحذف: هي محفوظة في «العمليات المرفوضة» داخل حالة المزامنة.`));
   }
   if (!overridden) return;
   const text = `تم إرسال تعديلاتك، وتغلّبت على ${overridden} تعديل من جهاز آخر لنفس السجلات.`;
@@ -266,7 +313,7 @@ async function flushQueue() {
 
 async function uploadSnapshot() {
   const stores = await readAllStores();
-  let reply = await remote('reset', {});
+  let reply = await remote('reset', { confirm: 'RESET_ALL_DATA' });
   const puts = {};
   for (const name of STORE_NAMES) {
     for (const part of chunksOf(stores[name], SNAPSHOT_BATCH)) {
@@ -322,23 +369,94 @@ function startPolling() {
 const timeoutAfter = (ms) => new Promise((resolve) => setTimeout(() => resolve('timeout'), ms));
 
 /**
- * عند فتح التطبيق: يسجّل الدخول إن لزم، ثم إما تحميل كامل (جهاز جديد: يلزم الاتصال) أو سحب تفاضلي سريع.
- * ui = { askPassword(message) -> Promise<string>, loginDone() }. يرمي خطأً إن تعذّر التحميل الأول (لا بيانات محلية بعد).
+ * عند فتح التطبيق: لا شيء يُعرض قبل دخول ناجح. جلسة محفوظة صالحة بساعة الجهاز تُتحقَّق من الخادم (وإن لم يتوفر اتصال يفتح النظام للعمل المحلي
+ * بحسابها فقط، ولا يقبل الخادم أي مزامنة منها إن كانت منتهية أو ملغاة). ثم إما تحميل كامل (جهاز جديد أو تغيّر المستخدم/الدور: يلزم الاتصال) أو سحب تفاضلي.
+ * ui = { askLogin, forceChangePassword, loginDone }. يرمي خطأً إن تعذّر التحميل الأول.
  */
 export async function startCloud(ui) {
-  if (!cloudEnabled()) return { enabled: false };
-  askPassword = ui.askPassword;
+  if (!cloudEnabled()) throw new Error('لم يُضبط رابط الخادم: لا يعمل النظام بلا مصادقة على الخادم.');
+  askLogin = ui.askLogin;
+  forceChangePassword = ui.forceChangePassword || forceChangePassword;
   loginDone = ui.loginDone || loginDone;
   installCloudHooks({ runExclusive: localLock, commit });
-  setState({ status: 'online', pending: await queueLength() });
-  if (!loadSession()) await reauthenticate();
+  setState({ status: 'online', pending: await queueLength(), rejected: await rejectedLength() });
+  if (!loadAuth()) {
+    await reauthenticate('');
+  } else {
+    try {
+      const me = await remote('whoami');
+      await adoptIdentity(me.user);
+      if (me.mustChangePassword) await forceChangePassword(null);
+      saveSession({ session: loadAuth().session, expires: me.expires, user: me.user });
+    } catch (error) {
+      if (error.code !== 'NETWORK' && error.code !== 'IDENTITY_CHANGED') throw error;   // بلا اتصال: عمل محلي بالجلسة المحفوظة فقط
+    }
+  }
+  identityChanged = false;
   const cached = (await getLastRev()) !== null;
   if (!cached) {
-    await exclusive(() => pullInternal({ initial: true }));
+    await exclusive(async () => {
+      if ((await queueLength()) > 0) await flushQueue();
+      await pullInternal({ initial: true });
+    });
     setState({ status: 'online', lastSyncAt: nowISO() });
   } else {
     await Promise.race([refreshNow(), timeoutAfter(BOOT_PULL_TIMEOUT_MS)]);
   }
   startPolling();
   return { enabled: true, cached };
+}
+
+// ===== واجهات للشاشات (الحساب، المزامنة، إدارة المستخدمين) =====
+export const adminCall = (action, payload = {}) => remote(action, payload);
+
+export async function changeMyPassword(oldPassword, newPassword) {
+  await remote('changePassword', { oldPassword, newPassword });
+}
+
+const STORE_LABEL = {
+  customers: 'عميل', invoices: 'فاتورة', invoiceItems: 'بند فاتورة', payments: 'دفعة', installments: 'قسط', treasuries: 'خزينة',
+  cashTransactions: 'قيد خزينة', expenses: 'مصروف', otherIncome: 'إيراد آخر', settlements: 'تسوية', printSnapshots: 'لقطة طباعة',
+  auditLogs: 'سجل تدقيق', settings: 'إعداد', files: 'ملف', metadata: 'بيانات وصفية',
+};
+
+const summarize = (entry) => {
+  const counts = new Map();
+  for (const op of entry.ops) {
+    const label = `${op.op === 'delete' ? 'حذف' : 'حفظ'} ${STORE_LABEL[op.store] || op.store}`;
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  return [...counts].map(([label, n]) => (n > 1 ? `${label} ×${n}` : label)).join('، ');
+};
+
+/** العمليات المنتظرة للإرسال والمرفوضة، بوصف عربي مختصر (للعرض فقط). */
+export async function listSyncQueues() {
+  const pending = (await peekQueue(1000)).map((entry) => ({ seq: entry.seq, at: entry.at, summary: summarize(entry) }));
+  const rejected = (await listRejected()).map((entry) => ({ id: entry.id, at: entry.at, rejectedAt: entry.rejectedAt, reason: entry.reason, summary: summarize(entry) }));
+  return { pending, rejected };
+}
+
+export async function retryRejected(id) { await requeueRejected(id); await refreshPending(); flushSoon(); }
+export async function dropRejected(id) { await discardRejected(id); await refreshPending(); }
+
+/**
+ * تسجيل الخروج: يُنهي الجلسة على الخادم (إن أمكن). إن لم تكن هناك تغييرات معلّقة تُمسح بيانات العمل من هذا الجهاز؛ وإلا تبقى محفوظة
+ * ولا تُرسل إلا بدخول المستخدم نفسه. يعيد { serverNotified, wiped }.
+ */
+export async function logout() {
+  let serverNotified = true;
+  try { await callRemote('logout'); } catch (error) { serverNotified = error.code === 'SESSION'; }
+  clearSession();
+  let wiped = false;
+  if ((await queueLength()) === 0 && (await rejectedLength()) === 0) {
+    await localLock(async () => {
+      await writeAllStores(Object.fromEntries(STORE_NAMES.map((name) => [name, []])));
+      await applyRevs({ replaceAll: true });
+      await setLastRev(null);
+      await setMeta('dataUser', null);
+      await setMeta('dataRole', null);
+    });
+    wiped = true;
+  }
+  return { serverNotified, wiped };
 }

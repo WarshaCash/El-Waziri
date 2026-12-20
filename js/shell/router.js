@@ -5,6 +5,8 @@
 //   nav:    [{ id, label, path, icon, order, sub?: [{ label, path, order? }] }]   عناصر القائمة الرئيسية
 //   navSub: [{ parent, label, path, order }]   روابط فرعية تضيفها الميزة داخل مجموعة تملكها ميزة أخرى
 //   onStart(): خطاف اختياري يُستدعى مرة عند بدء التطبيق
+import { canOpen, homePath } from './access.js';
+
 const routes = new Map();
 const navGroups = [];
 
@@ -54,13 +56,14 @@ function link(href, text, icon) {
 
 export function buildNav(container) {
   for (const group of navGroups) {
+    if (!canOpen(group.path)) continue;
     const item = document.createElement('div');
     item.className = 'nav-item';
     item.append(link(group.path, group.label, group.icon));
     if (group.sub.length) {
       const sub = document.createElement('div');
       sub.className = 'sub';
-      group.sub.sort(byOrder).forEach((s) => sub.append(link(s.path, s.label)));
+      group.sub.sort(byOrder).filter((s) => canOpen(s.path)).forEach((s) => sub.append(link(s.path, s.label)));
       item.append(sub);
     }
     container.append(item);
@@ -80,6 +83,17 @@ const notFound = { title: 'غير موجود', render: (v) => { v.textContent = 
 
 async function renderCurrent() {
   const [path, query] = (location.hash.slice(1) || '/').split('?');
+  if (!canOpen(path)) {
+    if (path === '/') { location.replace('#' + homePath()); return; }
+    document.getElementById('title').textContent = 'غير مصرّح';
+    const view = document.getElementById('view');
+    view.replaceChildren();
+    const p = document.createElement('p');
+    p.className = 'err';
+    p.textContent = 'ليست لديك صلاحية لفتح هذه الشاشة.';
+    view.append(p);
+    return;
+  }
   const found = routes.get(path) || notFound;
   markActive(found.navPath || path);
   document.getElementById('title').textContent = found.title;

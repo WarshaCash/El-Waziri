@@ -3,7 +3,9 @@
   "private": true,
   "description": "نظام معرض وورشة أولاد الحاج حمادة نافع وزيري: HTML + CSS + JavaScript + IndexedDB محلياً، ومزامنة اختيارية مع Google Sheets عبر Apps Script",
   "scripts": {
-    "build": "python3 build.py"
+    "build": "python3 build.py",
+    "test:server": "node apps-script/tests/run.js",
+    "test:client": "bash tests/run-client.sh"
   },
   "author": "XERNEL0x58",
   "license": "UNLICENSED"

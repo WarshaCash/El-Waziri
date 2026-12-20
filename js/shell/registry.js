@@ -6,7 +6,8 @@ import { printingFeature } from '../features/printing/feature.js';
 import { settingsFeature } from '../features/settings/feature.js';
 import { expensesFeature } from '../features/expenses/feature.js';
 import { merchantsFeature } from '../features/merchants/feature.js';
+import { securityFeature } from '../features/security/feature.js';
 
 export const FEATURES = [
-  financeFeature, invoicesFeature, customersFeature, merchantsFeature, expensesFeature, printingFeature, settingsFeature,
+  financeFeature, invoicesFeature, customersFeature, merchantsFeature, expensesFeature, printingFeature, settingsFeature, securityFeature,
 ];

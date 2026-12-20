@@ -7,12 +7,15 @@ import {
 import { toast } from '../ui/ui.js';
 import { cloudEnabled } from '../infrastructure/sync/cloudConfig.js';
 import { navigate } from './router.js';
+import { currentUser, ROLE_LABEL } from './access.js';
+import { passwordForm, openAccountMenu, openSyncPanel } from './accountUi.js';
 
 const SAVE_SHIELD_DELAY_MS = 250;
 const EDITING_ROUTES = /^#\/(invoices\/(new|exceptional)|invoice\/edit|collect)/;
 const CHIP_LABEL = { online: 'متصل', offline: 'بلا اتصال', error: 'تعذّرت المزامنة' };
 
 function chipText(state) {
+  if (state.rejected) return `${state.rejected} عملية مرفوضة`;
   if (state.status === 'online' && state.pending) return `جارٍ إرسال ${state.pending}…`;
   if (state.status === 'offline' && state.pending) return `بلا اتصال (${state.pending} بانتظار الإرسال)`;
   return CHIP_LABEL[state.status] || '';
@@ -30,22 +33,34 @@ function gateCard(...children) {
 // ===== شاشة الدخول =====
 let loginGate = null;
 
-function askPassword(message) {
+function askLogin(message) {
   return new Promise((resolve) => {
-    const input = el('input', { type: 'password', placeholder: 'كلمة المرور', autocomplete: 'current-password', required: true });
-    const problem = el('p', { className: 'err', textContent: message || '' });
+    const user = el('input', { type: 'text', placeholder: 'اسم المستخدم', autocomplete: 'username', required: true, autocapitalize: 'none', spellcheck: false });
+    const pass = el('input', { type: 'password', placeholder: 'كلمة المرور', autocomplete: 'current-password', required: true });
+    const problem = el('p', { className: 'err', textContent: message || '', role: 'alert' });
     const submit = el('button', { className: 'btn', type: 'submit', textContent: 'دخول' });
-    const form = el('form', { className: 'gate-form' }, input, problem, submit);
+    const form = el('form', { className: 'gate-form' }, user, pass, problem, submit);
     form.onsubmit = (event) => {
       event.preventDefault();
       submit.disabled = true;
       submit.textContent = 'جارٍ التحقق…';
-      resolve(input.value);
+      resolve({ username: user.value, password: pass.value });
     };
     loginGate?.remove();
-    loginGate = gateCard(el('p', { className: 'gate-sub', textContent: 'أدخل كلمة المرور للدخول إلى النظام' }), form);
+    loginGate = gateCard(el('p', { className: 'gate-sub', textContent: 'سجّل الدخول للوصول إلى النظام' }), form);
     show(loginGate);
-    input.focus();
+    (user.value ? pass : user).focus();
+  });
+}
+
+/** كلمة مرور مؤقتة (حساب جديد أو أعاد المالك ضبطها): لا يُفتح النظام قبل اختيار كلمة جديدة. */
+function forceChangePassword(oldPassword) {
+  return new Promise((resolve) => {
+    const pf = passwordForm({ oldPassword, cancellable: false, onDone: () => { loginGate?.remove(); loginGate = null; resolve(); } });
+    loginGate?.remove();
+    loginGate = gateCard(el('p', { className: 'gate-sub', textContent: 'كلمة مرورك مؤقتة: اختر كلمة مرور جديدة للمتابعة' }), pf.form);
+    show(loginGate);
+    pf.focus();
   });
 }
 
@@ -67,7 +82,7 @@ async function bootWithRetry() {
     const loading = gateCard(text, el('div', { className: 'spin' }));
     show(loading);
     try {
-      await startCloud({ askPassword, loginDone });
+      await startCloud({ askLogin, forceChangePassword, loginDone });
       return;
     } catch (error) {
       await showFatal(`تعذّر تحميل البيانات: ${error.message}`);
@@ -79,9 +94,16 @@ async function bootWithRetry() {
 
 // ===== المؤشرات =====
 function mountChip() {
-  const chip = el('button', { className: 'sync-chip', type: 'button', onclick: () => refreshNow({ background: true }) });
+  const chip = el('button', { className: 'sync-chip', type: 'button', onclick: () => openSyncPanel() });
   document.querySelector('.top-actions')?.prepend(chip);
   return chip;
+}
+
+function mountAccount() {
+  const user = currentUser();
+  const chip = el('button', { className: 'account-chip', type: 'button', onclick: () => openAccountMenu(), title: 'حسابي' },
+    el('span', { textContent: user?.displayName || user?.username || '' }), el('small', { textContent: ROLE_LABEL[user?.role] || '' }));
+  document.querySelector('.top-actions')?.append(chip);
 }
 
 function mountSaving() {
@@ -123,7 +145,10 @@ function onRemoteData() {
 
 /** يُستدعى مرة عند فتح التطبيق وقبل أول عرض. بدون رابط Google Sheets في cloudConfig.js يعمل النظام محلياً فقط. */
 export async function startCloudSync() {
-  if (!cloudEnabled()) return;
+  if (!cloudEnabled()) {   // بلا خادم لا مصادقة: يُغلق النظام (لا وضع مجهول)
+    show(gateCard(el('p', { className: 'err', textContent: 'لم يُضبط رابط الخادم، لا يمكن تشغيل النظام دون مصادقة على الخادم.' })));
+    await new Promise(() => {});
+  }
   const chip = mountChip();
   const setSaving = mountSaving();
   const paint = (state) => {
@@ -137,5 +162,6 @@ export async function startCloudSync() {
   onRemoteChange(onRemoteData);
   onCloudNotice((text) => toast(text));
   await bootWithRetry();
+  mountAccount();
   paint(getCloudState());
 }
