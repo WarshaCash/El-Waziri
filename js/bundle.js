@@ -742,7 +742,7 @@ let memory = null;   // نسخة في الذاكرة (تعمل حتى لو من�
 
 const randomHex = (bytes) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-/** معرّف عشوائي ثابت لهذا المتصفح (ليس بصمة جهاز): يربط الجلسة بالجهاز ويستعمله الخادم لقاعدة «جهاز واحد لكل حساب». */
+/** معرّف عشوائي ثابت لهذا المتصفح (ليس بصمة جهاز): يربط الجلسة بالجهاز ويستعمله الخادم لقاعدة «حد أقصى 4 أجهزة لكل حساب». */
 function deviceId() {
   try {
     const saved = localStorage.getItem(DEVICE_KEY);
@@ -753,7 +753,7 @@ function deviceId() {
   } catch { return (deviceId.volatile ||= randomHex(16)); }
 }
 
-/** فئة الجهاز: هاتف أو كمبيوتر (يسمح الخادم بجلسة واحدة لكل فئة). معلومة يرسلها الجهاز نفسه، وليست حداً أمنياً بذاتها: الحماية الأساسية كلمة المرور. */
+/** فئة الجهاز: هاتف أو كمبيوتر (للعرض فقط: لا يحدّد الخادم عدد الأجهزة بالفئة). معلومة يرسلها الجهاز نفسه، وليست حداً أمنياً بذاتها: الحماية الأساسية كلمة المرور. */
 const deviceClass = () => (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent || '')) ? 'mobile' : 'desktop');
 
 /** وصف مقروء للجهاز يظهر للمالك عند مراجعة الجلسات (معلومة مساعدة فقط، لا تُستعمل في القرار). */
@@ -7959,7 +7959,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = '7ca9272e2246';
+const BUILD_ID = '419f86546497';
 
 return {BUILD_ID};
 })();
