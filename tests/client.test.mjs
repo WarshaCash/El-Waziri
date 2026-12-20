@@ -7,8 +7,9 @@ const require = createRequire(import.meta.url);
 const { createEnv } = require(process.env.MOCKS);
 
 const env = createEnv();
-env.ui.enabled = true; env.ui.answers = ['owner', 'المالك', 'Temp-Owner-Pass-1'];
 env.sandbox.UPDATE();
+// مستخدم «owner» بكلمة مؤقتة (يُجبر على تغييرها) كما تنشئه شاشة المستخدمين
+env.sandbox.appendObj_(env.sandbox.sysTable_(env.sandbox.SYS.users), env.sandbox.buildUser_('owner', 'المالك', 'owner', 'Temp-Owner-Pass-1', true, 'test'));
 
 // ---- بيئة المتصفح ----
 const store = new Map();
