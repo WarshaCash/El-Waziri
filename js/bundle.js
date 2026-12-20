@@ -7959,7 +7959,7 @@ return {startCloudSync};
 })();
 __m["infrastructure/assets/buildInfo"] = (() => {
 // مولَّد من build.py: رقم إصدار هذا البناء
-const BUILD_ID = '419f86546497';
+const BUILD_ID = '0d46a7ced3f5';
 
 return {BUILD_ID};
 })();

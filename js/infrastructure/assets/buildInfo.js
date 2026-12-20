@@ -1,2 +1,2 @@
 // مولَّد من build.py: رقم إصدار هذا البناء
-export const BUILD_ID = '419f86546497';
+export const BUILD_ID = '0d46a7ced3f5';

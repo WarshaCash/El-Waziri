@@ -125,6 +125,13 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  .qs-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--ivory);font:inherit;text-align:right;cursor:pointer}
  .qs-item b{color:var(--head);font-size:1.05rem}
  .qs-item small{color:var(--muted)}
+ /* نتائج البحث السريع: الاسم والهاتف والرصيد في سطر، والأزرار الثلاثة بعرض كامل في سطر تحته (بدل أن تضغط الاسم في عمود ضيق) */
+ .pal-row{flex-wrap:wrap;gap:10px 8px;padding:12px 16px}
+ .pal-main{flex:1 1 0;min-width:0}
+ .pal-main b{overflow-wrap:anywhere}
+ .pal-row .chip{flex:none;white-space:nowrap}
+ .pal-row .acts{flex:1 1 100%;flex-wrap:nowrap}
+ .pal-row .acts .btn{flex:1 1 0;min-width:0;padding-inline:6px;white-space:nowrap}
  .qs-cancel{min-height:48px;border:0;border-radius:14px;background:var(--surface);color:var(--danger);font:inherit;font-weight:700;cursor:pointer}
 
  /* نوافذ منبثقة بملء العرض */
